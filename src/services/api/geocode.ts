@@ -7,7 +7,7 @@ export async function searchPlaces(q: string): Promise<GeoPlace[]> {
     'https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=fr&addressdetails=0&q=' +
     encodeURIComponent(q);
   const r = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!r.ok) throw new Error(`Recherche de lieu indisponible (HTTP ${r.status})`);
+  if (!r.ok) throw new Error('Recherche de lieu momentanément indisponible.');
   const rows: unknown = await r.json();
   if (!Array.isArray(rows)) return [];
   return (rows as any[])

@@ -83,6 +83,29 @@ function isExpectedCancellation(error: unknown): boolean {
   return name === 'AbortError' || name === 'CanceledError' || code === 'ERR_CANCELED';
 }
 
+// Fournit un message lisible par l’utilisateur quand le serveur ne renvoie pas de détail exploitable.
+function defaultStatusMessage(status: number): string {
+  switch (status) {
+    case 400:
+    case 422:
+      return tr('Certaines informations saisies sont invalides.', 'Some of the provided information is invalid.');
+    case 401:
+      return tr('Votre session a expiré. Reconnectez-vous.', 'Your session has expired. Please sign in again.');
+    case 403:
+      return tr('Vous n’avez pas l’autorisation d’effectuer cette action.', 'You do not have permission to perform this action.');
+    case 404:
+      return tr('L’élément demandé est introuvable.', 'The requested item could not be found.');
+    case 409:
+      return tr('Cette action entre en conflit avec l’état actuel.', 'This action conflicts with the current state.');
+    case 419:
+      return tr('Session expirée. Rechargez la page et réessayez.', 'Session expired. Reload the page and try again.');
+    case 429:
+      return tr('Trop de tentatives. Patientez quelques instants.', 'Too many attempts. Please wait a moment.');
+    default:
+      return tr('La demande n’a pas pu aboutir.', 'The request could not be completed.');
+  }
+}
+
 // Transforme ou formate les données via extractApiError.
 export function extractApiError(err: unknown): ApiErrorInfo {
   const error = (err && typeof err === 'object' ? err : {}) as ApiErrorLike;
@@ -121,25 +144,17 @@ export function extractApiError(err: unknown): ApiErrorInfo {
   }
 
   const fieldErrors = status === 422 ? validationErrors(response?.data?.errors) : {};
-  let message = rawMessage || tr(`Erreur HTTP ${status}`, `HTTP error ${status}`);
-  if (status === 419) {
-    message += tr(
-      ' — Session expirée (CSRF). Rechargez la page et réessayez.',
-      ' — Session expired (CSRF). Reload the page and try again.',
-    );
-  }
+  const message = status === 419
+    ? defaultStatusMessage(419)
+    : rawMessage || defaultStatusMessage(status);
   return { status, message, fieldErrors };
 }
 
 // Transforme ou formate les données via formatApiError.
 export function formatApiError(info: ApiErrorInfo): string {
-  const prefix = info.status != null ? `[HTTP ${info.status}]` : tr('[Réseau]', '[Network]');
-  let text = `${prefix} ${info.message}`;
+  let text = info.message;
   if (info.timeout) {
     text += tr(' Réessayez dans quelques instants.', ' Please try again in a moment.');
-  }
-  if (info.reference) {
-    text += ` — ${tr('Réf.', 'Ref.')} ${info.reference}`;
   }
   if (info.status === 422) {
     const fields = Object.entries(info.fieldErrors ?? {}).map(([field, messages]) =>

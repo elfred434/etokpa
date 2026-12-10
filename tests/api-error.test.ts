@@ -16,7 +16,12 @@ describe('API error handling', () => {
     expect(info.status).toBe(422);
     expect(formatApiError(info)).toContain('email : Email invalide');
   });
-  it('adds CSRF context to 419 errors', () => expect(extractApiError({ response: { status: 419, data: {} } }).message).toContain('CSRF'));
+  it('explains session expiration on 419 errors without exposing technical codes', () => {
+    const info = extractApiError({ response: { status: 419, data: { message: 'CSRF token mismatch.' } } });
+    expect(info.message).toContain('Session expirée');
+    expect(formatApiError(info)).not.toContain('419');
+    expect(formatApiError(info)).not.toContain('CSRF');
+  });
   it('does not report raw cancellation details', () => {
     const info = extractApiError({ name: 'CanceledError', code: 'ERR_CANCELED', message: 'cancelled' });
     expect(info.status).toBeNull();
@@ -27,7 +32,7 @@ describe('API error handling', () => {
   it('recognizes network failures without exposing the backend address or raw message', () => {
     const info = extractApiError({ message: 'Network Error at https://internal.test/api?token=private-value' });
     const text = formatApiError(info);
-    expect(text).toContain('[Réseau]');
+    expect(text).not.toContain('[Réseau]');
     expect(text).not.toContain('internal.test');
     expect(text).not.toContain('private-value');
     expect(info.reference).toMatch(/^TKP-/);
@@ -44,9 +49,11 @@ describe('API error handling', () => {
       },
     });
     const text = formatApiError(info);
-    expect(text).toContain('[HTTP 500]');
+    expect(text).not.toContain('[HTTP 500]');
+    expect(text).not.toContain('500');
     expect(text).toContain('erreur interne');
-    expect(text).toContain(info.reference);
+    expect(info.reference).toMatch(/^TKP-/);
+    expect(text).not.toContain(info.reference!);
     expect(text).not.toContain('SQLSTATE');
     expect(text).not.toContain('private-token-value');
     expect(text).not.toContain('/srv/stack.php:99');
@@ -90,7 +97,7 @@ describe('API error handling', () => {
     expect(info.fieldErrors.debug).toContain('Illuminate\\\\Database\\\\QueryException at /srv/private.php');
   });
 
-  it('filters technical 4xx details outside development but keeps normal validation messages', () => {
+  it('filters technical 4xx details outside development but keeps normal validation messages without HTTP codes', () => {
     vi.stubEnv('DEV', false);
     const info = extractApiError({
       response: {
@@ -105,7 +112,9 @@ describe('API error handling', () => {
       },
     });
     const text = formatApiError(info);
-    expect(text).toContain('Erreur HTTP 422');
+    expect(text).toContain('Certaines informations saisies sont invalides.');
+    expect(text).not.toContain('HTTP');
+    expect(text).not.toContain('422');
     expect(text).toContain('email : The email field is required.');
     expect(text).not.toContain('SQLSTATE');
     expect(text).not.toContain('QueryException');

@@ -41,7 +41,7 @@ export default function AdminUserDetailPage() {
         if (found) {
           setUser(found);
         } else {
-          setErr(tr(`[HTTP 404] Utilisateur #${id} introuvable.`, `[HTTP 404] User #${id} not found.`));
+          setErr(tr(`Utilisateur #${id} introuvable.`, `User #${id} not found.`));
         }
       } catch (e) {
         if (alive) setErr(formatApiError(extractApiError(e)));

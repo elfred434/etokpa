@@ -56,18 +56,20 @@ describe('money and dates', () => {
 describe('alerts and notifications', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('does not toast a 401, but returns the text', async () => {
+  it('does not toast a 401, but returns the text without HTTP codes', async () => {
     const toast = (await import('react-hot-toast')).default;
     const text = alertApiError({ response: { status: 401, data: { message: 'Unauthenticated.' } } }, 'session');
-    expect(text).toContain('[HTTP 401]');
+    expect(text).not.toContain('401');
+    expect(text).not.toContain('HTTP');
     expect(toast.error).not.toHaveBeenCalled();
     expect(apiErrorStatus({ message: 'timeout' })).toBeNull();
   });
 
-  it('toasts other failures once', async () => {
+  it('toasts other failures once without HTTP codes', async () => {
     const toast = (await import('react-hot-toast')).default;
     alertApiError({ response: { status: 500, data: { message: 'SQL' } } }, 'load');
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('[HTTP 500]'), { id: 'load' });
+    expect(toast.error).toHaveBeenCalledWith(expect.not.stringContaining('500'), { id: 'load' });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('erreur interne'), { id: 'load' });
   });
 
   it('describes payment, delivery and English status', () => {
@@ -125,7 +127,7 @@ describe('place search', () => {
 
   it('throws when the geocoder is down', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }));
-    await expect(searchPlaces('cotonou')).rejects.toThrow('HTTP 503');
+    await expect(searchPlaces('cotonou')).rejects.toThrow('indisponible');
   });
 });
 
