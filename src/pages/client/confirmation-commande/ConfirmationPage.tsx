@@ -6,11 +6,20 @@ import { catalogApi, ordersApi, paymentsApi } from '../../../services/api';
 import ClientNavbar from '../../../components/layout/client/ClientNavbar';
 import ClientBottomNav from '../../../components/layout/client/ClientBottomNav';
 import MIcon from '../../../components/shared/MIcon';
-import { alertApiError } from '../../../utils/apiError';
+import { alertApiError, formatSimpleApiError } from '../../../utils/apiError';
 import { useLanguage } from '../../../context/LanguageContext';
 import { tx } from '../../../i18n/tx';
 import { useGlobalRefreshTick } from '../../../hooks/useRefresh';
 import { loadConfirmation, statutFromFedaPayReturn, type ConfirmationMemory } from './confirmationMemory';
+import { safePaymentRedirectUrl } from '../../../utils/safeUrl';
+import {
+  clearPaymentIntent,
+  loadPayment,
+  paymentIdempotencyKey,
+  rememberPayment,
+} from '../../../utils/idempotence';
+import ReceiptButton from '../../../components/payments/ReceiptButton';
+import { canDownloadReceipt, type ReceiptOrder, type ReceiptPayment } from '../../../services/receipts/receiptData';
 
 interface ConfirmationState {
   orderId?: number;
@@ -47,6 +56,10 @@ export default function ConfirmationPage() {
   const passed = useRouterState({ select: (s) => s.location.state as ConfirmationState | undefined });
   const remembered = !passed?.orderId ? loadConfirmation(fedapayId) : null;
   const [restored, setRestored] = useState<ConfirmationMemory | null>(remembered);
+  const [orderDetail, setOrderDetail] = useState<ReceiptOrder | null>(null);
+  const [paymentDetail, setPaymentDetail] = useState<ReceiptPayment | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const retryLock = useRef(false);
   const refreshTick = useGlobalRefreshTick();
   const state = passed?.orderId ? passed : restored ?? passed;
 
@@ -65,6 +78,7 @@ export default function ConfirmationPage() {
         const detailRes = await ordersApi.getOrder(orderId);
         const detail = asOrder(detailRes);
         if (!detail || !alive) return;
+        setOrderDetail(detail as unknown as ReceiptOrder);
         const landmark = detail.landmark as { nom?: string; zone_id?: number; zone?: { id?: number; nom?: string } } | undefined;
         const landmarkZoneId = landmark?.zone_id ?? landmark?.zone?.id;
         let zoneNom: string | undefined = typeof landmark?.zone?.nom === 'string' ? landmark.zone.nom : undefined;
@@ -75,6 +89,9 @@ export default function ConfirmationPage() {
           zoneNom = typeof match?.nom === 'string' ? match.nom : undefined;
         }
         const payment = detail.payment as { id?: number; fedapay_ref?: string } | undefined;
+        if (payment?.id) {
+          setPaymentDetail(payment as unknown as ReceiptPayment);
+        }
         setRestored({
           orderId,
           total: Number(detail.montant_total ?? 0),
@@ -92,6 +109,23 @@ export default function ConfirmationPage() {
       alive = false;
     };
   }, [passed?.orderId, restored?.orderId, fedapayId, status]);
+
+  useEffect(() => {
+    const orderId = state?.orderId;
+    if (!orderId || orderDetail || !localStorage.getItem('tokpa_token')) return;
+    let alive = true;
+    ordersApi
+      .getOrder(orderId)
+      .then((res) => {
+        if (!alive) return;
+        const detail = asOrder(res);
+        if (detail) setOrderDetail(detail as unknown as ReceiptOrder);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [state?.orderId, orderDetail]);
 
   const total = state?.total ?? 0;
   const zoneNom = state?.zoneNom ?? '—';
@@ -113,8 +147,9 @@ export default function ConfirmationPage() {
     const load = async () => {
       try {
         const res = await paymentsApi.getPayment(paymentId);
-        const p = (res?.data ?? res) as { statut?: string } | undefined;
+        const p = (res?.data ?? res) as (ReceiptPayment & { statut?: string }) | undefined;
         if (!alive) return;
+        if (p?.id) setPaymentDetail(p);
         const st = p?.statut ?? null;
         setPayStatut(st);
         finalRef.current = st !== null && st !== "en_attente";
@@ -141,6 +176,57 @@ export default function ConfirmationPage() {
   const shownStatut = payStatut && payStatut !== 'en_attente' ? payStatut : (returnStatut ?? payStatut);
   const payMessage = tx((shownStatut && PAY_MSG[shownStatut]) || "Votre commande a bien été enregistrée");
   const totalLabel = shownStatut === "reussi" || shownStatut === "rembourse" ? tx("Total payé") : tx("Total à payer");
+  const canPayOrRetry = Boolean(state?.orderId && shownStatut !== 'reussi' && shownStatut !== 'rembourse');
+
+  const handlePayOrRetry = async () => {
+    const orderId = state?.orderId;
+    if (!orderId || retryLock.current || retrying) return;
+    if (shownStatut === 'en_attente') {
+      const saved = loadPayment(orderId);
+      const safeSaved = safePaymentRedirectUrl(saved?.redirectUrl);
+      if (safeSaved && /fedapay\.com/i.test(safeSaved)) {
+        window.location.assign(safeSaved);
+        return;
+      }
+    } else {
+      clearPaymentIntent(orderId);
+    }
+
+    retryLock.current = true;
+    setRetrying(true);
+    try {
+      const result = await paymentsApi.initPayment({ order_id: orderId }, paymentIdempotencyKey(orderId));
+      const payload = result?.data ?? result;
+      const paymentRow = payload?.payment as { id?: number; statut?: string; fedapay_ref?: string } | undefined;
+      const redirectUrl = payload?.redirect_url as string | undefined;
+      rememberPayment({
+        orderId,
+        paymentId: Number(paymentRow?.id ?? payload?.id) || undefined,
+        paymentRef: paymentRow?.fedapay_ref ?? payload?.fedapay_ref,
+        redirectUrl,
+        currency: payload?.currency,
+      });
+      if (paymentRow?.statut) setPayStatut(String(paymentRow.statut));
+      const safeRedirect = safePaymentRedirectUrl(redirectUrl);
+      if (safeRedirect) {
+        window.location.assign(safeRedirect);
+        return;
+      }
+      toast.success(tx("Paiement initialisé. Suivez son statut depuis vos commandes."));
+    } catch (err) {
+      toast.error(formatSimpleApiError(err));
+    } finally {
+      retryLock.current = false;
+      setRetrying(false);
+    }
+  };
+
+  const headingTitle =
+    shownStatut === 'echoue'
+      ? tx("Paiement refusé")
+      : shownStatut === 'en_attente'
+        ? tx("Commande en attente de paiement")
+        : tx("Commande confirmée !");
 
   // Retourne le rendu JSX du composant.
   return (
@@ -151,9 +237,19 @@ export default function ConfirmationPage() {
         <div className="flex w-full max-w-[520px] flex-col items-center rounded-xl border border-border-default/50 bg-bg-card p-4 text-center shadow-sm sm:p-lg md:p-xl lg:grid lg:max-w-[1000px] lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-center lg:gap-x-8 lg:gap-y-md lg:p-8">
           <div className="flex w-full flex-col items-center lg:col-start-1 lg:row-start-1">
             <div className="relative mb-lg">
-              <div className="w-20 h-20 bg-success-light rounded-full flex items-center justify-center z-10 relative">
-                <MIcon name="check" className="text-[40px] text-success" />
-              </div>
+              {shownStatut === 'echoue' ? (
+                <div className="w-20 h-20 bg-error-light rounded-full flex items-center justify-center z-10 relative">
+                  <MIcon name="error_outline" className="text-[40px] text-error" />
+                </div>
+              ) : shownStatut === 'en_attente' ? (
+                <div className="w-20 h-20 bg-amber-light rounded-full flex items-center justify-center z-10 relative">
+                  <MIcon name="hourglass_top" className="text-[40px] text-amber-text" />
+                </div>
+              ) : (
+                <div className="w-20 h-20 bg-success-light rounded-full flex items-center justify-center z-10 relative">
+                  <MIcon name="check" className="text-[40px] text-success" />
+                </div>
+              )}
               <div
                 className="absolute w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"
                 style={{ top: '-5px', left: '-10px' }}
@@ -176,7 +272,7 @@ export default function ConfirmationPage() {
               />
             </div>
 
-            <h1 className="font-h1 text-h1 text-text-main mb-sm font-bold">{tx("Commande confirmée !")}</h1>
+            <h1 className="font-h1 text-h1 text-text-main mb-sm font-bold">{headingTitle}</h1>
             <p className={`font-body text-body mb-md ${shownStatut === "echoue" ? 'text-error' : 'text-text-secondary'}`}>
               {payMessage}
             </p>
@@ -231,12 +327,36 @@ export default function ConfirmationPage() {
           </div>
 
           <div className="w-full space-y-md lg:col-start-1 lg:row-start-2 lg:self-start">
+            {canPayOrRetry && (
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void handlePayOrRetry()}
+                className="w-full bg-primary-container text-white font-label font-bold h-[48px] rounded-lg flex items-center justify-center gap-sm hover:bg-primary-hover active:scale-95 transition-all shadow-md cursor-pointer disabled:opacity-60"
+              >
+                <MIcon name={retrying ? 'sync' : 'payments'} className={`text-[20px] ${retrying ? 'animate-spin' : ''}`} />
+                {shownStatut === 'echoue' ? tx("Réessayer le paiement") : tx("Payer avec FedaPay")}
+              </button>
+            )}
+            {orderDetail && paymentDetail && canDownloadReceipt(orderDetail) && (
+              <ReceiptButton
+                payment={paymentDetail}
+                order={orderDetail}
+                variant="button"
+                className="w-full justify-center h-[48px]"
+                testId="confirmation-receipt-btn"
+              />
+            )}
             <button
               type="button"
               onClick={() =>
                 navigate({ to: '/commandes/suivi', search: state?.orderId ? { order: String(state.orderId) } : {} })
               }
-              className="w-full bg-primary-container text-white font-label font-bold h-[48px] rounded-lg flex items-center justify-center gap-sm hover:bg-primary-hover active:scale-95 transition-all shadow-md cursor-pointer"
+              className={
+                canPayOrRetry
+                  ? 'w-full bg-bg-card border border-primary-container text-primary-container font-label font-bold h-[48px] rounded-lg flex items-center justify-center gap-sm hover:bg-primary-tint active:scale-95 transition-all cursor-pointer'
+                  : 'w-full bg-primary-container text-white font-label font-bold h-[48px] rounded-lg flex items-center justify-center gap-sm hover:bg-primary-hover active:scale-95 transition-all shadow-md cursor-pointer'
+              }
             >
               <MIcon name="map" className="text-[20px]" />
               {tx("Suivre ma commande")}

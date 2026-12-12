@@ -250,7 +250,12 @@ export default function CartPage() {
   }, 0);
 
   const selectedZone = zones.find((z) => z.id === zoneId) ?? null;
-  const deliveryFee = selectedZone ? Number(selectedZone.km_prix) : 0;
+  const rawZoneFee = selectedZone
+    ? (selectedZone.km_prix ?? (selectedZone as { tarif_km?: number | string | null }).tarif_km)
+    : null;
+  const parsedZoneFee = rawZoneFee != null && String(rawZoneFee).trim() !== '' ? Number(rawZoneFee) : NaN;
+  const zoneHasTariff = !selectedZone || (Number.isFinite(parsedZoneFee) && parsedZoneFee >= 0);
+  const deliveryFee = Number.isFinite(parsedZoneFee) && parsedZoneFee >= 0 ? parsedZoneFee : 0;
   const grandTotal = Math.max(0, subtotal + deliveryFee);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
@@ -369,24 +374,26 @@ export default function CartPage() {
         paymentCurrency,
       };
       saveConfirmation(payload);
-      if (redirectUrl) {
-        const safeRedirect = safePaymentRedirectUrl(redirectUrl);
-        if (safeRedirect && /fedapay\.com/i.test(safeRedirect)) {
-          window.open(safeRedirect, '_blank', 'noopener,noreferrer');
-          toast.success(tx("Redirection vers FedaPay…"));
-        } else {
-          toast.success(tx("Paiement FedaPay initialisé (mode sandbox dev)."));
-        }
-      }
       dispatch(clear());
       clearCheckoutIntent();
       clearLieuDraft();
-      toast.success(tx("Commande enregistrée avec succès !"));
+      const safeRedirect = redirectUrl ? safePaymentRedirectUrl(redirectUrl) : null;
+      if (safeRedirect && /fedapay\.com/i.test(safeRedirect)) {
+        toast.success(tx("Redirection vers FedaPay…"));
+        window.location.assign(safeRedirect);
+        return;
+      }
+      if (safeRedirect) {
+        toast.success(tx("Paiement FedaPay initialisé (mode sandbox dev)."));
+      } else {
+        toast.success(tx("Commande enregistrée avec succès !"));
+      }
       navigate({ to: '/confirmation', state: payload as unknown as Record<string, unknown> });
     };
 
     payLock.current = true;
     setLoading(true);
+    let activeIntent: ReturnType<typeof beginCheckout> | null = null;
     try {
       const known = loadCheckoutIntent();
       if (sameAttempt(known, fingerprint) && known.orderId) {
@@ -434,6 +441,7 @@ export default function CartPage() {
       }
 
       const intent = beginCheckout(fingerprint);
+      activeIntent = intent;
       const orderRes = await ordersApi.createOrder({
         items: lines,
         landmark_id: landmarkId,
@@ -502,7 +510,17 @@ export default function CartPage() {
       finish(orderId, orderTotal, paymentId, paymentRef, paymentCurrency, redirectUrl);
     } catch (err: unknown) {
       const status = extractApiError(err).status;
-      if (status != null && status < 500 && !loadCheckoutIntent()?.orderId) clearCheckoutIntent();
+      if (status != null && status < 500 && !loadCheckoutIntent()?.orderId) {
+        clearCheckoutIntent();
+      } else if (status === null || status >= 500) {
+        const reused = await findRecentMatchingOrder(lines, landmarkId, descriptionLieu).catch(() => null);
+        if (reused) {
+          const baseIntent = activeIntent ?? loadCheckoutIntent() ?? beginCheckout(fingerprint);
+          saveCheckoutIntent({ ...baseIntent, orderId: reused.orderId, total: reused.total, pending: false });
+          toast.error(tx("La commande a bien été enregistrée, mais le paiement n’a pas encore abouti. Cliquez à nouveau pour finaliser le paiement."));
+          return;
+        }
+      }
       alertApiError(err, 'cart-order');
     } finally {
       payLock.current = false;
@@ -832,11 +850,18 @@ export default function CartPage() {
                   </div>
                 </div>
 
-                <div className="bg-primary-tint p-lg rounded-lg border border-primary-light flex items-center justify-between">
-                  <span className="text-body font-medium text-on-primary-container">
-                    Frais de livraison {selectedZone ? `(zone ${selectedZone.nom})` : ''}
-                  </span>
-                  <span className="font-price text-primary-container font-bold">
+                <div className="bg-primary-tint p-lg rounded-lg border border-primary-light flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-body font-medium text-on-primary-container">
+                      Frais de livraison {selectedZone ? `(zone ${selectedZone.nom})` : ''}
+                    </span>
+                    {selectedZone && !zoneHasTariff && (
+                      <p className="text-micro text-text-secondary mt-0.5">
+                        {tx("Tarif de la zone non défini (0 FCFA appliqué par défaut).")}
+                      </p>
+                    )}
+                  </div>
+                  <span className="font-price text-primary-container font-bold shrink-0">
                     {deliveryFee.toLocaleString('fr-FR')} FCFA
                   </span>
                 </div>

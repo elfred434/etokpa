@@ -28,6 +28,7 @@ import {
 import { useLanguage } from '../../../context/LanguageContext';
 import { tr, tx } from '../../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { useFavorites } from '../../../services/favorites/favoritesStore';
 
 type TabId = 'description' | 'origine' | 'avis';
 
@@ -37,6 +38,7 @@ export default function ProductPage() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { productId } = useParams({ from: '/produit/$productId' });
+  const { isFavorite, toggleFavorite } = useFavorites();
 
   const [apiProduct, setApiProduct] = useState<ApiProduct | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -597,6 +599,24 @@ export default function ProductPage() {
                   className="w-full rounded-[10px] border border-primary bg-bg-card py-3.5 font-bold text-primary transition-all hover:bg-primary-lighter cursor-pointer disabled:opacity-50"
                 >
                   {tx("Acheter maintenant")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={isFavorite(Number(product.id))}
+                  onClick={() => void toggleFavorite(Number(product.id), product.nom)}
+                  className={clsx(
+                    'flex w-full items-center justify-center gap-2 rounded-[10px] border py-3 font-bold transition-all cursor-pointer',
+                    isFavorite(Number(product.id))
+                      ? 'border-error bg-error-light text-error'
+                      : 'border-line bg-bg-card text-ink-2 hover:border-error hover:text-error',
+                  )}
+                >
+                  <MIcon
+                    name={isFavorite(Number(product.id)) ? 'favorite' : 'favorite_border'}
+                    className="text-[18px]"
+                    style={isFavorite(Number(product.id)) ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                  />
+                  {isFavorite(Number(product.id)) ? tx("Retirer des favoris") : tx("Ajouter aux favoris")}
                 </button>
               </div>
             </div>

@@ -8,7 +8,7 @@ import toast from 'react-hot-toast';
 import MIcon from '../../components/shared/MIcon';
 import LangToggle from '../../components/shared/LangToggle';
 import { authApi } from '../../services/api';
-import { extractApiError, formatApiError } from '../../utils/apiError';
+import { extractApiError, formatSimpleApiError, simplifyValidationMessage } from '../../utils/apiError';
 import { passwordScore } from '../../utils/passwordScore';
 import { generatePassword } from '../../utils/passwordGenerator';
 import { startTwoFaSession } from '../../utils/twoFaTimer';
@@ -137,14 +137,15 @@ export default function InscriptionPage() {
       navigate({ to: '/verification-2fa' });
     } catch (err: unknown) {
       const info = extractApiError(err);
-      const text = formatApiError(info);
+      const text = formatSimpleApiError(err);
       setApiError(text);
       toast.error(text);
 
       const profilNext: ProfilErrors = {};
       const securityNext: SecurityErrors = {};
       for (const [field, msgs] of Object.entries(info.fieldErrors)) {
-        const msg = Array.isArray(msgs) ? msgs[0] : String(msgs);
+        const rawMsg = Array.isArray(msgs) ? msgs[0] : String(msgs);
+        const msg = simplifyValidationMessage(rawMsg);
         if (field === 'prenom' || field === 'nom' || field === 'email' || field === 'telephone' || field === 'ville' || field === 'quartier') {
           profilNext[field] = msg;
         } else if (field === 'password') {

@@ -16,6 +16,8 @@ import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { downloadCsvFile } from '../../utils/csvExport';
 import { safePaymentRedirectUrl } from '../../utils/safeUrl';
+import { downloadPaymentsHistoryPdf } from '../../services/receipts/receiptPdf';
+import { localeRecu } from '../../services/receipts/receiptLabels';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -275,6 +277,31 @@ export default function PaymentsPanel({ source, title }: { source: PaymentSource
     );
   };
 
+  const exportPaymentsPdf = () => {
+    downloadPaymentsHistoryPdf(
+      title,
+      rows.map((p) => {
+        const orderId = p.order?.id ?? p.order_id;
+        return {
+          id: p.id,
+          orderLabel: orderId ? `#${orderId}` : '—',
+          clientLabel: source === 'all' ? (p.client_id ? annuaire[Number(p.client_id)]?.nom ?? `#${p.client_id}` : '—') : undefined,
+          montant: Number(p.montant ?? 0),
+          methode: p.methode || '—',
+          statut: tx(STATUT_LABEL[p.statut ?? ''] ?? (p.statut || '—')),
+          reference: p.fedapay_ref || '—',
+          dateLabel: p.paid_at ? dateCourte(p.paid_at) : (p.created_at ? dateCourte(p.created_at) : '—'),
+        };
+      }),
+      {
+        showClient: source === 'all',
+        locale: localeRecu(),
+        footer: tx('TOKPa — Historique officiel des paiements'),
+      },
+    );
+    toast.success(tx('Export PDF téléchargé.'));
+  };
+
   // Retourne le rendu JSX du composant.
   return (
     <div className="space-y-6">
@@ -284,14 +311,24 @@ export default function PaymentsPanel({ source, title }: { source: PaymentSource
           <p className="text-label text-text-secondary">{rows.length} {tx("Paiements")}</p>
         </div>
         {rows.length > 0 && (
-          <button
-            type="button"
-            onClick={exportPaymentsCsv}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-bg-card px-3 py-1.5 text-label font-semibold text-on-surface hover:bg-bg-secondary cursor-pointer"
-          >
-            <MIcon name="download" className="text-[16px]" />
-            {tx("Exporter CSV")}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={exportPaymentsPdf}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-bg-card px-3 py-1.5 text-label font-semibold text-primary hover:bg-primary-tint cursor-pointer"
+            >
+              <MIcon name="picture_as_pdf" className="text-[16px]" />
+              {tx("Exporter PDF")}
+            </button>
+            <button
+              type="button"
+              onClick={exportPaymentsCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-bg-card px-3 py-1.5 text-label font-semibold text-on-surface hover:bg-bg-secondary cursor-pointer"
+            >
+              <MIcon name="download" className="text-[16px]" />
+              {tx("Exporter CSV")}
+            </button>
+          </div>
         )}
       </div>
       {err && (

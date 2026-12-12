@@ -8,7 +8,7 @@ import { unwrap, listOf, fmtFcfa } from '../../services/api/unwrap';
 import { absImageUrl } from '../../utils/imageUrl';
 import { fichierEnWebp, ImageWebpError } from '../../utils/toWebp';
 import { buildProductMutationPayload } from '../../utils/productPayload';
-import { extractApiError, formatApiError, messageApi } from '../../utils/apiError';
+import { formatSimpleApiError, messageApi } from '../../utils/apiError';
 import DESIGN_SCRIPT from './_scripts/AdminCatalogPage';
 import AdminLayout from '../../components/layout/admin/AdminLayout';
 import MIcon from '../../components/shared/MIcon';
@@ -176,6 +176,29 @@ export default function AdminCatalogPage() {
   const enregistrer = async () => {
     if (saveInFlightRef.current || imageBusy) return;
 
+    const prixVal = Number(form.prix);
+    const prixMinVal = Number(form.prix_minimum);
+    if (!form.nom.trim()) {
+      await adminDialogs.alert(tx("Veuillez saisir le nom du produit."), { title: tx("Information manquante"), danger: true });
+      return;
+    }
+    if (!edition?.id && (!form.categorie_id || Number(form.categorie_id) <= 0)) {
+      await adminDialogs.alert(tx("Veuillez choisir une catégorie pour ce produit."), { title: tx("Information manquante"), danger: true });
+      return;
+    }
+    if (!Number.isFinite(prixVal) || prixVal < 0) {
+      await adminDialogs.alert(tx("Le prix du produit doit être un nombre positif."), { title: tx("Prix invalide"), danger: true });
+      return;
+    }
+    if (!Number.isFinite(prixMinVal) || prixMinVal < 0) {
+      await adminDialogs.alert(tx("Le prix minimum ne peut pas être négatif."), { title: tx("Prix minimum invalide"), danger: true });
+      return;
+    }
+    if (prixMinVal > prixVal) {
+      await adminDialogs.alert(tx("Le prix minimum doit être inférieur ou égal au prix du produit."), { title: tx("Prix incohérent"), danger: true });
+      return;
+    }
+
     saveInFlightRef.current = true;
     setSaving(true);
     let saved = false;
@@ -183,8 +206,8 @@ export default function AdminCatalogPage() {
       const champs = {
         nom: form.nom,
         description: form.description,
-        prix: Number(form.prix),
-        prix_minimum: Number(form.prix_minimum),
+        prix: prixVal,
+        prix_minimum: prixMinVal,
         categorie_id: Number(form.categorie_id),
         disponible: form.disponible,
       };
@@ -197,7 +220,7 @@ export default function AdminCatalogPage() {
       else await adminApi.createProduct(payload);
       saved = true;
     } catch (e: any) {
-      await adminDialogs.alert(formatApiError(extractApiError(e)), { title: tx("Erreur API"), danger: true });
+      await adminDialogs.alert(formatSimpleApiError(e), { title: tx("Enregistrement impossible"), danger: true });
     } finally {
       saveInFlightRef.current = false;
       setSaving(false);
@@ -268,7 +291,7 @@ export default function AdminCatalogPage() {
       loadCats();
       reload();
     } catch (e: any) {
-      await adminDialogs.alert(formatApiError(extractApiError(e)), { title: tx("Suppression refusée"), danger: true });
+      await adminDialogs.alert(formatSimpleApiError(e), { title: tx("Suppression refusée"), danger: true });
     }
   };
   const qMin = q.trim().toLowerCase();

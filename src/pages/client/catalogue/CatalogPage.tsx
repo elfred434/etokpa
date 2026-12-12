@@ -21,6 +21,7 @@ import { alertApiError } from '../../../utils/apiError';
 import { mapApiCategory } from '../../../utils/catalogMap';
 import { useLanguage } from '../../../context/LanguageContext';
 import { tr, tx } from '../../../i18n/tx';
+import { useFavorites } from '../../../services/favorites/favoritesStore';
 
 type CatFilter = 'all' | 'pack' | `c${number}`;
 
@@ -70,6 +71,7 @@ export default function CatalogPage() {
   useLanguage();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
+  const { isFavorite, toggleFavorite } = useFavorites();
   const q = useRouterState({ select: (s) => (s.location.search as { q?: string }).q ?? '' });
   const catParam = useRouterState({ select: (s) => (s.location.search as { cat?: string }).cat ?? '' });
 
@@ -659,6 +661,29 @@ export default function CatalogPage() {
                       fallback={<MIcon name={p.icon} className="text-[40px] text-primary-hover" />}
                     />
                     {badges(p)}
+                    {!p.isPack && (
+                      <button
+                        type="button"
+                        aria-label={isFavorite(Number(p.id)) ? tx(`Retirer ${p.nom} des favoris`) : tx(`Ajouter ${p.nom} aux favoris`)}
+                        aria-pressed={isFavorite(Number(p.id))}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void toggleFavorite(Number(p.id), p.nom);
+                        }}
+                        className={clsx(
+                          'absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full border shadow-xs transition-all cursor-pointer',
+                          isFavorite(Number(p.id))
+                            ? 'border-error bg-error-light text-error'
+                            : 'border-line bg-bg-card/90 text-ink-2 hover:text-error',
+                        )}
+                      >
+                        <MIcon
+                          name={isFavorite(Number(p.id)) ? 'favorite' : 'favorite_border'}
+                          className="text-[18px]"
+                          style={isFavorite(Number(p.id)) ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                        />
+                      </button>
+                    )}
                   </div>
                   <div className="p-md">
                     <h4 className="line-clamp-1 text-label font-semibold text-ink">{p.nom}</h4>
@@ -743,18 +768,41 @@ export default function CatalogPage() {
                       )}
                     </div>
                     {!p.isPack && (
-                      <button
-                        type="button"
-                        aria-label={`Ajouter ${p.nom}`}
-                        disabled={p.stock === 'none'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          addToCart(p);
-                        }}
-                        className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-primary text-white transition-all hover:bg-primary-hover active:scale-95 shrink-0 disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
-                      >
-                        <MIcon name="add" className="text-[18px] sm:text-[20px]" />
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={isFavorite(Number(p.id)) ? tx(`Retirer ${p.nom} des favoris`) : tx(`Ajouter ${p.nom} aux favoris`)}
+                          aria-pressed={isFavorite(Number(p.id))}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void toggleFavorite(Number(p.id), p.nom);
+                          }}
+                          className={clsx(
+                            'flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg border transition-all cursor-pointer',
+                            isFavorite(Number(p.id))
+                              ? 'border-error bg-error-light text-error'
+                              : 'border-line bg-bg-card text-ink-2 hover:text-error',
+                          )}
+                        >
+                          <MIcon
+                            name={isFavorite(Number(p.id)) ? 'favorite' : 'favorite_border'}
+                            className="text-[18px]"
+                            style={isFavorite(Number(p.id)) ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Ajouter ${p.nom}`}
+                          disabled={p.stock === 'none'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addToCart(p);
+                          }}
+                          className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-primary text-white transition-all hover:bg-primary-hover active:scale-95 shrink-0 disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
+                        >
+                          <MIcon name="add" className="text-[18px] sm:text-[20px]" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

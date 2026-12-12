@@ -12,10 +12,11 @@ import {
   DIALOG_PRIMARY_BTN_CLASS,
   DialogFrame,
 } from '../../../components/shared/DialogFrame';
-import { alertApiError, extractApiError, formatApiError } from '../../../utils/apiError';
+import { alertApiError, formatSimpleApiError } from '../../../utils/apiError';
+import { validatePhoneNumber } from '../../../utils/phoneValidation';
 import { useLanguage } from '../../../context/LanguageContext';
 import { currentRole, hasSession } from '../../../routes/authGuard';
-import { authApi, ordersApi, paymentsApi, type UserProfile } from '../../../services/api';
+import { authApi, catalogApi, ordersApi, paymentsApi, type ApiProduct, type UserProfile } from '../../../services/api';
 import { dateCourte, fmtFcfa, listOf, unwrap } from '../../../services/api/unwrap';
 import { tx } from '../../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
@@ -23,6 +24,9 @@ import { rememberSessionUser } from '../../../routes/authGuard';
 import ProfilePhotoField from '../../../components/shared/ProfilePhotoField';
 import UserAvatar from '../../../components/shared/UserAvatar';
 import ProfileLandmarks from '../../../components/client/profil/ProfileLandmarks';
+import ImageWithFallback from '../../../components/shared/ImageWithFallback';
+import { absImageUrl } from '../../../utils/imageUrl';
+import { syncFavoritesFromProfile, useFavorites } from '../../../services/favorites/favoritesStore';
 import { displayPhoto, writeLocalPhoto } from '../../../utils/profilePhoto';
 
 const PROFILE_LIST_LIMIT = 5;
@@ -77,6 +81,8 @@ export default function ProfilePage() {
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const refreshTick = useGlobalRefreshTick();
+  const { favoriteIds, toggleFavorite } = useFavorites();
+  const [favoriteProducts, setFavoriteProducts] = useState<ApiProduct[]>([]);
 
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [formPrenom, setFormPrenom] = useState('');
@@ -99,6 +105,7 @@ export default function ProfilePage() {
       if (p) {
         setProfile(p);
         rememberSessionUser(p as unknown as Record<string, unknown>);
+        syncFavoritesFromProfile(p);
       }
     } catch (err) {
       alertApiError(err, 'profile-load');
@@ -178,6 +185,26 @@ export default function ProfilePage() {
     Promise.allSettled([p1, p2, p3, p4]).then(() => setIsDataLoading(false));
   }, [isAuthenticated, refreshTick]);
 
+  useEffect(() => {
+    if (!isAuthenticated || favoriteIds.length === 0) {
+      setFavoriteProducts([]);
+      return;
+    }
+    let alive = true;
+    catalogApi
+      .getProducts({ page: 1, per_page: 100 })
+      .then((res) => {
+        if (!alive) return;
+        const rows = listOf(unwrap(res)) as ApiProduct[];
+        const favSet = new Set(favoriteIds);
+        setFavoriteProducts(rows.filter((p) => favSet.has(Number(p.id))));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [isAuthenticated, favoriteIds]);
+
   if (!isAuthenticated) {
     return (
       <div className="bg-bg-app min-h-screen pb-24 font-body text-text-main">
@@ -243,6 +270,11 @@ export default function ProfilePage() {
       toast.error(tx("Adresse e-mail invalide."));
       return;
     }
+    const phoneCheck = validatePhoneNumber(formTelephone);
+    if (!phoneCheck.valid) {
+      toast.error(phoneCheck.error || tx("Numéro de téléphone invalide."));
+      return;
+    }
     setSaving(true);
     try {
       const prenom = formPrenom.trim();
@@ -254,7 +286,7 @@ export default function ProfilePage() {
         nom,
         ...(prenom && nom ? {} : { nom_complet: fullName }),
         email,
-        telephone: formTelephone.trim() || undefined,
+        telephone: phoneCheck.normalized || undefined,
         ...(formPhoto ? (serverPhoto ? { image_profil: serverPhoto } : {}) : { image_profil: null }),
       });
       const updated = unwrap(res) as UserProfile | undefined;
@@ -266,6 +298,7 @@ export default function ProfilePage() {
         nom,
         nom_complet: [prenom, nom].filter(Boolean).join(' '),
         email: updated?.email || email,
+        telephone: updated?.telephone || phoneCheck.normalized || undefined,
         image_profil: updated?.image_profil ?? serverPhoto ?? null,
       });
       toast.success(isFr ? tx("Profil mis à jour") : 'Profile updated');
@@ -278,7 +311,7 @@ export default function ProfilePage() {
       setEditProfileOpen(false);
       await loadProfile();
     } catch (err: unknown) {
-      toast.error(formatApiError(extractApiError(err)));
+      toast.error(formatSimpleApiError(err));
     } finally {
       setSaving(false);
     }
@@ -309,7 +342,7 @@ export default function ProfilePage() {
       setPwNew('');
       setPwConfirm('');
     } catch (err: unknown) {
-      setPwError(formatApiError(extractApiError(err)));
+      setPwError(formatSimpleApiError(err));
     } finally {
       setSaving(false);
     }
@@ -351,6 +384,10 @@ export default function ProfilePage() {
                   <div className="flex items-center text-text-secondary mt-1">
                     <MIcon name="mail" className="text-sm mr-1" />
                     <span className="break-all text-secondary">{profile?.email || tx("Non renseigné")}</span>
+                  </div>
+                  <div className="flex items-center text-text-secondary mt-1">
+                    <MIcon name="phone" className="text-sm mr-1" />
+                    <span className="break-all text-secondary">{profile?.telephone || tx("Non renseigné")}</span>
                   </div>
                 </div>
               </div>
@@ -484,6 +521,68 @@ export default function ProfilePage() {
                 <ProfileLandmarks />
               </div>
             )}
+
+            <section className="mb-md lg:col-span-2 lg:mb-0" aria-labelledby="profile-favorites-title">
+              <div className="flex items-center justify-between mb-sm">
+                <h3 id="profile-favorites-title" className="font-h3 text-h3 text-text-main font-bold">
+                  {isFr ? tx("Mes favoris") : 'My favorites'}
+                  {favoriteIds.length > 0 && (
+                    <span className="ml-2 text-label font-normal text-text-secondary">({favoriteIds.length})</span>
+                  )}
+                </h3>
+                <Link
+                  to="/catalogue"
+                  className="text-primary-container font-label text-label hover:underline font-bold"
+                >
+                  {isFr ? tx("Explorer le catalogue") : 'Browse catalog'}
+                </Link>
+              </div>
+              {favoriteIds.length === 0 ? (
+                <div className="bg-bg-card p-lg rounded-[10px] border border-border-default text-center text-text-secondary">
+                  <MIcon name="favorite_border" className="text-3xl text-text-tertiary mb-2" />
+                  <p className="text-sm font-semibold">{tx("Aucun produit favori enregistré")}</p>
+                  <p className="text-xs text-text-tertiary mt-1">
+                    {tx("Appuyez sur le cœur sur un produit du catalogue pour le retrouver ici.")}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {favoriteProducts.map((fav) => (
+                    <div
+                      key={fav.id}
+                      className="flex items-center justify-between gap-3 rounded-[12px] border border-border-default bg-bg-card p-3 shadow-xs"
+                    >
+                      <Link
+                        to="/produit/$productId"
+                        params={{ productId: String(fav.id) }}
+                        className="flex min-w-0 flex-1 items-center gap-3 hover:opacity-85"
+                      >
+                        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-primary-tint flex items-center justify-center">
+                          <ImageWithFallback
+                            src={absImageUrl(fav.image_url)}
+                            alt={fav.nom}
+                            className="h-full w-full object-cover"
+                            fallback={<MIcon name="inventory_2" className="text-primary-container text-xl" />}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate font-bold text-text-main text-label">{fav.nom}</p>
+                          <p className="text-micro font-bold text-primary-container">{fmtFcfa(fav.prix)}</p>
+                        </div>
+                      </Link>
+                      <button
+                        type="button"
+                        aria-label={tx(`Retirer ${fav.nom} des favoris`)}
+                        onClick={() => void toggleFavorite(Number(fav.id), fav.nom)}
+                        className="shrink-0 rounded-full p-1.5 text-error hover:bg-error-light transition-colors cursor-pointer"
+                      >
+                        <MIcon name="favorite" className="text-[18px]" style={{ fontVariationSettings: "'FILL' 1" }} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
 
             <section className="mb-xl lg:col-span-2 lg:mb-0">
               <h3 className="font-h3 text-h3 text-text-main mb-sm font-bold">

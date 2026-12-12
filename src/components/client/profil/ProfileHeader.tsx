@@ -9,6 +9,7 @@ import {
 } from '../../shared/DialogFrame';
 import { useLanguage } from '../../../context/LanguageContext';
 import { tx } from '../../../i18n/tx';
+import { validatePhoneNumber } from '../../../utils/phoneValidation';
 
 interface ProfileData {
   prenom: string;
@@ -37,7 +38,12 @@ export default function ProfileHeader() {
   // Gère l’action utilisateur Save.
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    setUser(form);
+    const phoneCheck = validatePhoneNumber(form.telephone);
+    if (!phoneCheck.valid) {
+      toast.error(phoneCheck.error || tx('Numéro de téléphone invalide.'));
+      return;
+    }
+    setUser({ ...form, telephone: phoneCheck.normalized || form.telephone });
     setEditOpen(false);
     toast.success(isFr ? tx("Profil mis à jour avec succès") : 'Profile updated successfully');
   };

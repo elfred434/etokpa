@@ -159,8 +159,8 @@ export default function ClientNavbar({ search, onSearch, searchPlaceholder }: Cl
           <Link
             to="/profil"
             className="scale-interaction"
-            aria-label={hasSession() ? tx("Profil") : tx("Se connecter")}
-            title={hasSession() ? tx("Profil") : tx("Se connecter")}
+            aria-label={hasSession() ? tx("Mon profil") : tx("Se connecter")}
+            title={hasSession() ? tx("Mon profil") : tx("Se connecter")}
           >
             <MIcon name={hasSession() ? "account_circle" : "login"} />
           </Link>

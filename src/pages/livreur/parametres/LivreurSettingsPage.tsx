@@ -10,6 +10,7 @@ import LoadingState from '../../../components/shared/LoadingState';
 import { authApi } from '../../../services/api';
 import { unwrap } from '../../../services/api/unwrap';
 import { alertApiError } from '../../../utils/apiError';
+import { validatePhoneNumber } from '../../../utils/phoneValidation';
 import { rememberSessionUser } from '../../../routes/authGuard';
 import ProfilePhotoField from '../../../components/shared/ProfilePhotoField';
 import { displayPhoto, writeLocalPhoto } from '../../../utils/profilePhoto';
@@ -74,6 +75,11 @@ export default function LivreurSettingsPage() {
         toast.error(tx("Adresse e-mail invalide."));
         return;
       }
+      const phoneCheck = validatePhoneNumber(telephone);
+      if (!phoneCheck.valid) {
+        toast.error(phoneCheck.error || tx("Numéro de téléphone invalide."));
+        return;
+      }
       const nomComplet = [prenom.trim(), nom.trim()].filter(Boolean).join(' ');
       const serverPhoto = photo && !photo.startsWith('data:') && photo.length <= 500 ? photo : undefined;
       const res = await authApi.updateProfile({
@@ -81,10 +87,10 @@ export default function LivreurSettingsPage() {
         nom: nom.trim(),
         ...(prenom.trim() && nom.trim() ? {} : { nom_complet: nomComplet }),
         email: mail,
-        telephone: telephone.trim() || undefined,
+        telephone: phoneCheck.normalized || undefined,
         ...(photo ? (serverPhoto ? { image_profil: serverPhoto } : {}) : { image_profil: null }),
       });
-      const updated = unwrap(res) as { email?: string; image_profil?: string | null };
+      const updated = unwrap(res) as { email?: string; telephone?: string; image_profil?: string | null };
       if (photo?.startsWith('data:')) writeLocalPhoto(photo);
       else if (!photo) writeLocalPhoto(null);
       rememberSessionUser({
@@ -93,6 +99,7 @@ export default function LivreurSettingsPage() {
         nom: nom.trim(),
         nom_complet: nomComplet,
         email: updated?.email || mail,
+        telephone: updated?.telephone || phoneCheck.normalized || undefined,
         image_profil: updated?.image_profil ?? serverPhoto ?? null,
       });
       forgetLivreurProfile();

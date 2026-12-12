@@ -267,3 +267,94 @@ export function downloadReceiptPdf(
   doc.save(nom);
   return nom;
 }
+
+export type PaymentHistoryPdfRow = {
+  id: number;
+  orderLabel: string;
+  clientLabel?: string;
+  montant: number;
+  methode: string;
+  statut: string;
+  reference: string;
+  dateLabel: string;
+};
+
+export function buildPaymentsHistoryPdf(
+  title: string,
+  rows: PaymentHistoryPdfRow[],
+  options: { showClient?: boolean; locale?: string; footer?: string } = {},
+): jsPDF {
+  const locale = options.locale ?? 'fr-FR';
+  const showClient = Boolean(options.showClient);
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+
+  doc.setFillColor(...COLOR_PRIMARY);
+  doc.rect(0, 0, PAGE_W, 24, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(255, 255, 255);
+  doc.text('TOKPa', M, 12);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.text(pdfSafeText(title), M, 18.5);
+  doc.text(pdfSafeText(fmtDate(new Date().toISOString(), locale)), RIGHT, 18.5, { align: 'right' });
+
+  let y = 34;
+  const drawHeader = () => {
+    doc.setFillColor(246, 246, 246);
+    doc.rect(M, y, RIGHT - M, 7.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...COLOR_TEXT);
+    doc.text('Paiement', M + 2, y + 5);
+    doc.text('Commande', M + 24, y + 5);
+    if (showClient) doc.text('Client', M + 48, y + 5);
+    doc.text('Montant', showClient ? M + 96 : M + 66, y + 5, { align: 'right' });
+    doc.text('Statut', showClient ? M + 102 : M + 74, y + 5);
+    doc.text('Référence', showClient ? M + 132 : M + 108, y + 5);
+    doc.text('Date', RIGHT - 2, y + 5, { align: 'right' });
+    y += 9.5;
+  };
+
+  drawHeader();
+  doc.setFontSize(8.2);
+  for (const row of rows) {
+    if (y > PAGE_H - 24) {
+      doc.addPage();
+      y = 20;
+      drawHeader();
+    }
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...COLOR_TEXT);
+    doc.text(`#${row.id}`, M + 2, y + 3.5);
+    doc.text(pdfSafeText(row.orderLabel), M + 24, y + 3.5);
+    if (showClient) {
+      doc.text(pdfSafeText((row.clientLabel || '—').slice(0, 20)), M + 48, y + 3.5);
+    }
+    doc.text(fmtMontant(row.montant, locale), showClient ? M + 96 : M + 66, y + 3.5, { align: 'right' });
+    doc.text(pdfSafeText(row.statut.slice(0, 14)), showClient ? M + 102 : M + 74, y + 3.5);
+    doc.text(pdfSafeText((row.reference || '—').slice(0, 18)), showClient ? M + 132 : M + 108, y + 3.5);
+    doc.text(pdfSafeText(row.dateLabel), RIGHT - 2, y + 3.5, { align: 'right' });
+    doc.setDrawColor(...COLOR_LINE);
+    doc.line(M, y + 5.5, RIGHT, y + 5.5);
+    y += 7;
+  }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.6);
+  doc.setTextColor(...COLOR_MUTED);
+  doc.text(pdfSafeText(options.footer ?? 'TOKPa — Historique officiel des paiements'), M, PAGE_H - 12);
+
+  return doc;
+}
+
+export function downloadPaymentsHistoryPdf(
+  title: string,
+  rows: PaymentHistoryPdfRow[],
+  options: { showClient?: boolean; locale?: string; footer?: string } = {},
+): string {
+  const doc = buildPaymentsHistoryPdf(title, rows, options);
+  const filename = `paiements-tokpa-${new Date().toISOString().slice(0, 10)}.pdf`;
+  doc.save(filename);
+  return filename;
+}

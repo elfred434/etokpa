@@ -165,10 +165,106 @@ export function formatApiError(info: ApiErrorInfo): string {
   return text;
 }
 
+const FIELD_LABELS_FR: Record<string, string> = {
+  nom: 'Nom',
+  prenom: 'Prénom',
+  nom_complet: 'Nom complet',
+  email: 'Adresse e-mail',
+  telephone: 'Téléphone',
+  password: 'Mot de passe',
+  password_confirmation: 'Confirmation du mot de passe',
+  prix: 'Prix',
+  prix_minimum: 'Prix minimum',
+  categorie_id: 'Catégorie',
+  description: 'Description',
+  landmark_id: 'Point de repère',
+  description_lieu: 'Description du lieu',
+  km_prix: 'Frais de livraison',
+  quantite: 'Quantité',
+};
+
+function humanizeFieldName(field: string): string {
+  if (FIELD_LABELS_FR[field]) return FIELD_LABELS_FR[field];
+  return field.replace(/_/g, ' ');
+}
+
+export function simplifyValidationMessage(raw: string): string {
+  const msg = raw.trim();
+  if (!msg) return msg;
+
+  if (/email has already been taken/i.test(msg)) {
+    return tr('Cette adresse e-mail est déjà utilisée.', 'This email address is already in use.');
+  }
+  if (/telephone has already been taken/i.test(msg)) {
+    return tr('Ce numéro de téléphone est déjà utilisé.', 'This phone number is already in use.');
+  }
+  if (/already been taken/i.test(msg)) {
+    return tr('Cette information est déjà utilisée.', 'This value is already in use.');
+  }
+  if (/given data was invalid|validation failed/i.test(msg)) {
+    return tr('Certaines informations saisies ne sont pas valides.', 'Some of the provided information is invalid.');
+  }
+  if (/valid email address/i.test(msg)) {
+    return tr('Veuillez saisir une adresse e-mail valide.', 'Please enter a valid email address.');
+  }
+  if (/prix.?minimum.*(less than or equal|inf[ée]rieur|<=|greater than prix)/i.test(msg)) {
+    return tr('Le prix minimum doit être inférieur ou égal au prix.', 'Minimum price must be less than or equal to the price.');
+  }
+  if (/must be at least 0|greater than or equal to 0|must be positive|n[ée]gatif|n[ée]gative/i.test(msg)) {
+    return tr('La valeur doit être positive (0 ou plus).', 'The value must be 0 or greater.');
+  }
+  if (/must be greater than 0/i.test(msg)) {
+    return tr('La valeur doit être supérieure à zéro.', 'The value must be greater than zero.');
+  }
+  if (/field is required|is required/i.test(msg)) {
+    return tr('Ce champ est obligatoire.', 'This field is required.');
+  }
+  if (/must be a number|must be an integer/i.test(msg)) {
+    return tr('Veuillez saisir un nombre valide.', 'Please enter a valid number.');
+  }
+  if (/unauthenticated/i.test(msg)) {
+    return tr('Votre session a expiré. Reconnectez-vous.', 'Your session has expired. Please sign in again.');
+  }
+  if (/this action is unauthorized/i.test(msg)) {
+    return tr('Vous n’avez pas l’autorisation d’effectuer cette action.', 'You do not have permission to perform this action.');
+  }
+  if (/too many attempts/i.test(msg)) {
+    return tr('Trop de tentatives. Patientez quelques instants.', 'Too many attempts. Please wait a moment.');
+  }
+  return msg;
+}
+
+// Helper formatSimpleApiError : formate l'erreur en français très simple pour l'utilisateur final.
+export function formatSimpleApiError(err: unknown): string {
+  const info = extractApiError(err);
+  let text = simplifyValidationMessage(tx(info.message));
+  if (info.timeout) {
+    text += tr(' Réessayez dans quelques instants.', ' Please try again in a moment.');
+  }
+  if (info.status === 422) {
+    const fields = Object.entries(info.fieldErrors ?? {}).map(([field, messages]) => {
+      const simplified = messages.map((m) => simplifyValidationMessage(tx(m))).join(' ');
+      return `${humanizeFieldName(field)} : ${simplified}`;
+    });
+    if (fields.length) {
+      const onlyFieldMessages = Object.entries(info.fieldErrors ?? {}).flatMap(([, m]) =>
+        m.map((x) => simplifyValidationMessage(tx(x))),
+      );
+      if (
+        onlyFieldMessages.length === 1 &&
+        (/Certaines informations/.test(text) || text === onlyFieldMessages[0])
+      ) {
+        return `${humanizeFieldName(Object.keys(info.fieldErrors)[0])} : ${onlyFieldMessages[0]}`;
+      }
+      text += ` — ${fields.join(' • ')}`;
+    }
+  }
+  return text;
+}
+
 // Helper messageApi : réalise le traitement métier associé.
 export function messageApi(err: unknown): string {
-  const info = extractApiError(err);
-  return formatApiError({ ...info, message: tx(info.message) });
+  return formatSimpleApiError(err);
 }
 
 // Helper apiErrorStatus : réalise le traitement métier associé.
@@ -179,7 +275,7 @@ export function apiErrorStatus(err: unknown): number | null {
 // Helper alertApiError : réalise le traitement métier associé.
 export function alertApiError(err: unknown, toastId?: string): string {
   const info = extractApiError(err);
-  const text = formatApiError(info);
+  const text = formatSimpleApiError(err);
   if (!isExpectedCancellation(err) && info.status !== 401 && !backgroundRefreshActive() && !isBackgroundRefreshApiError(err)) {
     toast.error(text, toastId ? { id: toastId } : undefined);
   }
