@@ -13,7 +13,7 @@ import {
   DialogFrame,
 } from '../../../components/shared/DialogFrame';
 import { alertApiError, formatSimpleApiError } from '../../../utils/apiError';
-import { validatePhoneNumber } from '../../../utils/phoneValidation';
+import { samePhoneNumber, validatePhoneNumber } from '../../../utils/phoneValidation';
 import { useLanguage } from '../../../context/LanguageContext';
 import { currentRole, hasSession } from '../../../routes/authGuard';
 import { authApi, catalogApi, ordersApi, paymentsApi, type ApiProduct, type UserProfile } from '../../../services/api';
@@ -270,7 +270,10 @@ export default function ProfilePage() {
       toast.error(tx("Adresse e-mail invalide."));
       return;
     }
-    const phoneCheck = validatePhoneNumber(formTelephone);
+    const phoneChanged = !samePhoneNumber(formTelephone, profile?.telephone);
+    const phoneCheck = phoneChanged
+      ? validatePhoneNumber(formTelephone, { beninPrefix01: true })
+      : { valid: true, normalized: profile?.telephone ?? '' };
     if (!phoneCheck.valid) {
       toast.error(phoneCheck.error || tx("Numéro de téléphone invalide."));
       return;
@@ -279,14 +282,20 @@ export default function ProfilePage() {
     try {
       const prenom = formPrenom.trim();
       const nom = formNomUser.trim();
+      const emailChanged = Boolean(email && email !== (profile?.email ?? '').trim());
+      const otherChanged =
+        prenom !== (profile?.prenom ?? '').trim() ||
+        nom !== (profile?.nom ?? '').trim() ||
+        phoneChanged ||
+        formPhoto !== displayPhoto(profile?.image_profil);
       const fullName = [prenom, nom].filter(Boolean).join(' ');
       const serverPhoto = formPhoto && !formPhoto.startsWith('data:') && formPhoto.length <= 500 ? formPhoto : undefined;
       const res = await authApi.updateProfile({
         prenom,
         nom,
         ...(prenom && nom ? {} : { nom_complet: fullName }),
-        email,
-        telephone: phoneCheck.normalized || undefined,
+        ...(emailChanged ? { email } : {}),
+        ...(phoneChanged && phoneCheck.normalized ? { telephone: phoneCheck.normalized } : {}),
         ...(formPhoto ? (serverPhoto ? { image_profil: serverPhoto } : {}) : { image_profil: null }),
       });
       const updated = unwrap(res) as UserProfile | undefined;
@@ -297,13 +306,16 @@ export default function ProfilePage() {
         prenom,
         nom,
         nom_complet: [prenom, nom].filter(Boolean).join(' '),
-        email: updated?.email || email,
-        telephone: updated?.telephone || phoneCheck.normalized || undefined,
+        email: updated?.email || profile?.email || email,
+        telephone: updated?.telephone || (phoneChanged ? phoneCheck.normalized : profile?.telephone) || undefined,
         image_profil: updated?.image_profil ?? serverPhoto ?? null,
       });
-      toast.success(isFr ? tx("Profil mis à jour") : 'Profile updated');
-      if (email && updated?.email && updated.email !== email) {
-        toast.error(tx("L’adresse e-mail saisie n’a pas été conservée par le serveur."));
+      const emailRejectedByServer = Boolean(emailChanged && updated?.email && updated.email !== email);
+      if (emailRejectedByServer) {
+        toast.error(tx("La modification de l’adresse e-mail n’est pas encore prise en charge par le serveur."));
+      }
+      if (!emailRejectedByServer || otherChanged) {
+        toast.success(isFr ? tx("Profil mis à jour") : 'Profile updated');
       }
       if (formPhoto?.startsWith('data:')) {
         toast(tx("Cette photo reste affichée sur cet appareil : le serveur ne garde qu’un lien court."));
@@ -709,6 +721,9 @@ export default function ProfilePage() {
                 autoComplete="email"
                 className="w-full px-md py-2 rounded-lg border border-border-default bg-bg-card text-text-main focus:border-primary outline-none"
               />
+              <p className="mt-1 text-micro text-text-tertiary">
+                {tx("Note : la modification de l’adresse e-mail nécessite l’activation côté serveur.")}
+              </p>
             </div>
             <div>
               <label className="block text-label mb-1 text-text-secondary font-medium">{tx("Téléphone")}</label>
@@ -716,9 +731,12 @@ export default function ProfilePage() {
                 type="tel"
                 value={formTelephone}
                 onChange={(e) => setFormTelephone(e.target.value)}
-                placeholder="+229 90 00 00 00"
+                placeholder="+229 01 97 00 00 00"
                 className="w-full px-md py-2 rounded-lg border border-border-default bg-bg-card text-text-main focus:border-primary outline-none"
               />
+              <p className="mt-1 text-micro text-text-tertiary">
+                {tx("Format Bénin attendu en cas de modification : +229 01 XX XX XX XX.")}
+              </p>
             </div>
           </form>
         </DialogFrame>

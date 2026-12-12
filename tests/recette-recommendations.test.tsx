@@ -101,7 +101,7 @@ vi.mock('react-hot-toast', () => ({
   }),
 }));
 
-import { validatePhoneNumber } from '../src/utils/phoneValidation';
+import { samePhoneNumber, validatePhoneNumber } from '../src/utils/phoneValidation';
 import { formatSimpleApiError } from '../src/utils/apiError';
 import ProfileLandmarks from '../src/components/client/profil/ProfileLandmarks';
 import ProfilePage from '../src/pages/client/profil/ProfilePage';
@@ -312,5 +312,61 @@ describe('Recommandations du cahier de recette', () => {
 
     expect(await screen.findByText(/Tarif de la zone non défini/i)).toBeTruthy();
     expect(screen.queryByText(/NaN/)).toBeNull();
+  });
+
+  it('Sync backend abaf833 : vérifie les préfixes béninois autorisés et normalise 22961000100 vers +2290161000100', () => {
+    expect(validatePhoneNumber('+2290161000100').valid).toBe(true);
+    expect(validatePhoneNumber('+2290112345678').valid).toBe(false);
+    expect(validatePhoneNumber('22961000100', { beninPrefix01: true })).toEqual({
+      valid: true,
+      normalized: '+2290161000100',
+    });
+    expect(samePhoneNumber('22961000100', '+229 61 00 01 00')).toBe(true);
+  });
+
+  it('Sync backend abaf833 : modifier seulement l’e-mail avec téléphone 22961000100 n’envoie pas telephone et signale si le serveur conserve l’ancien e-mail', async () => {
+    mocks.getProfile.mockResolvedValue({
+      data: {
+        id: 4,
+        prenom: 'Elfred',
+        nom: 'K.',
+        nom_complet: 'Elfred K.',
+        email: 'elfred434@gmail.com',
+        telephone: '22961000100',
+        role: 'super_admin',
+        profil: { favoris: [] },
+      },
+    });
+    mocks.updateProfile.mockResolvedValue({
+      success: true,
+      data: {
+        id: 4,
+        prenom: 'Elfred',
+        nom: 'K.',
+        email: 'elfred434@gmail.com',
+        telephone: '22961000100',
+      },
+    });
+
+    render(
+      <LanguageProvider>
+        <ProfilePage />
+      </LanguageProvider>,
+    );
+
+    expect(await screen.findByText('22961000100')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Modifier' }));
+    const emailInput = await screen.findByDisplayValue('elfred434@gmail.com');
+    fireEvent.change(emailInput, { target: { value: 'nouveau@tokpa.bj' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(mocks.updateProfile).toHaveBeenCalledTimes(1));
+    const sentPayload = mocks.updateProfile.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sentPayload).not.toHaveProperty('telephone');
+    expect(sentPayload.email).toBe('nouveau@tokpa.bj');
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      expect.stringContaining('modification de l’adresse e-mail n’est pas encore prise en charge'),
+    );
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
   });
 });

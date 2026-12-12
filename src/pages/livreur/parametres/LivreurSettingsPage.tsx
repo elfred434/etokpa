@@ -10,7 +10,7 @@ import LoadingState from '../../../components/shared/LoadingState';
 import { authApi } from '../../../services/api';
 import { unwrap } from '../../../services/api/unwrap';
 import { alertApiError } from '../../../utils/apiError';
-import { validatePhoneNumber } from '../../../utils/phoneValidation';
+import { samePhoneNumber, validatePhoneNumber } from '../../../utils/phoneValidation';
 import { rememberSessionUser } from '../../../routes/authGuard';
 import ProfilePhotoField from '../../../components/shared/ProfilePhotoField';
 import { displayPhoto, writeLocalPhoto } from '../../../utils/profilePhoto';
@@ -75,19 +75,28 @@ export default function LivreurSettingsPage() {
         toast.error(tx("Adresse e-mail invalide."));
         return;
       }
-      const phoneCheck = validatePhoneNumber(telephone);
+      const phoneChanged = !samePhoneNumber(telephone, profile?.telephone);
+      const phoneCheck = phoneChanged
+        ? validatePhoneNumber(telephone, { beninPrefix01: true })
+        : { valid: true, normalized: profile?.telephone ?? '' };
       if (!phoneCheck.valid) {
         toast.error(phoneCheck.error || tx("Numéro de téléphone invalide."));
         return;
       }
+      const emailChanged = Boolean(mail && mail !== (profile?.email ?? '').trim());
+      const otherChanged =
+        prenom.trim() !== (profile?.prenom ?? '').trim() ||
+        nom.trim() !== (profile?.nom ?? '').trim() ||
+        phoneChanged ||
+        photo !== displayPhoto(profile?.image_profil);
       const nomComplet = [prenom.trim(), nom.trim()].filter(Boolean).join(' ');
       const serverPhoto = photo && !photo.startsWith('data:') && photo.length <= 500 ? photo : undefined;
       const res = await authApi.updateProfile({
         prenom: prenom.trim(),
         nom: nom.trim(),
         ...(prenom.trim() && nom.trim() ? {} : { nom_complet: nomComplet }),
-        email: mail,
-        telephone: phoneCheck.normalized || undefined,
+        ...(emailChanged ? { email: mail } : {}),
+        ...(phoneChanged && phoneCheck.normalized ? { telephone: phoneCheck.normalized } : {}),
         ...(photo ? (serverPhoto ? { image_profil: serverPhoto } : {}) : { image_profil: null }),
       });
       const updated = unwrap(res) as { email?: string; telephone?: string; image_profil?: string | null };
@@ -98,15 +107,18 @@ export default function LivreurSettingsPage() {
         prenom: prenom.trim(),
         nom: nom.trim(),
         nom_complet: nomComplet,
-        email: updated?.email || mail,
-        telephone: updated?.telephone || phoneCheck.normalized || undefined,
+        email: updated?.email || profile?.email || mail,
+        telephone: updated?.telephone || (phoneChanged ? phoneCheck.normalized : profile?.telephone) || undefined,
         image_profil: updated?.image_profil ?? serverPhoto ?? null,
       });
       forgetLivreurProfile();
       dirtyRef.current = false;
-      toast.success(res?.message ?? tx("Profil mis à jour avec succès."));
-      if (mail && updated?.email && updated.email !== mail) {
-        toast.error(tx("L’adresse e-mail saisie n’a pas été conservée par le serveur."));
+      const emailRejectedByServer = Boolean(emailChanged && updated?.email && updated.email !== mail);
+      if (emailRejectedByServer) {
+        toast.error(tx("La modification de l’adresse e-mail n’est pas encore prise en charge par le serveur."));
+      }
+      if (!emailRejectedByServer || otherChanged) {
+        toast.success(res?.message ?? tx("Profil mis à jour avec succès."));
       }
       if (photo?.startsWith('data:')) {
         toast(tx("Cette photo reste affichée sur cet appareil : le serveur ne garde qu’un lien court."));
