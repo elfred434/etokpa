@@ -19,6 +19,7 @@ import { useLanguage } from '../../../context/LanguageContext';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
 import { tr, tx } from '../../../i18n/tx';
 import { orderLineName } from '../../../utils/orderLine';
+import { buildOrganicMapsUrl, DANTOKPA_COORDS } from '../../../utils/beninMap';
 import LivreurDecisionButtons from '../LivreurDecisionButtons';
 
 const GPS_INTERVAL_MS = 20_000;
@@ -193,12 +194,25 @@ export default function LivreurCoursePage() {
   }
 
   // Retourne le rendu JSX du composant.
+  const lm = order.landmark as { latitude?: number | string; longitude?: number | string } | null | undefined;
+  const lmLat = lm?.latitude != null ? Number(lm.latitude) : NaN;
+  const lmLng = lm?.longitude != null ? Number(lm.longitude) : NaN;
+  const destCoords: [number, number] | null =
+    Number.isFinite(lmLat) && Number.isFinite(lmLng) ? [lmLat, lmLng] : null;
+  const navCoords = destCoords ?? coords ?? DANTOKPA_COORDS;
+  const organicMapsHref = buildOrganicMapsUrl(navCoords[0], navCoords[1], destination(order));
+
   return (
     <LivreurLayout>
       <div className="flex min-w-0 flex-col lg:h-[calc(100vh-52px)] lg:flex-row">
         <section className="relative h-[360px] min-w-0 overflow-hidden bg-surface-container-low lg:h-full lg:w-[70%]">
           <div className="absolute inset-0 z-0">
-            <RealBeninMap riderCoords={coords} riderName={currentUserName() ?? undefined} destinationLabel={destination(order)} />
+            <RealBeninMap
+              riderCoords={coords}
+              riderName={currentUserName() ?? undefined}
+              destinationCoords={destCoords}
+              destinationLabel={destination(order)}
+            />
           </div>
           {badge && (
             <div className="absolute left-md top-md z-[500] max-w-[calc(100%-32px)]">
@@ -276,6 +290,15 @@ export default function LivreurCoursePage() {
                   <span className="text-sm font-medium">{tx("Chat")}</span>
                 </Link>
               </div>
+              <a
+                href={organicMapsHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-sm flex w-full items-center justify-center gap-sm rounded-lg border border-border-default bg-bg-card py-sm text-sm font-medium text-text-main transition-colors hover:border-primary hover:bg-primary-tint"
+              >
+                <MIcon name="explore" className="text-info-dark" />
+                <span>{tx("Itinéraire Organic Maps (Bénin)")}</span>
+              </a>
               <p className="mt-sm text-[11px] text-on-surface-variant">
                 {tx("Utilisez le chat pour préciser le lieu de livraison avec le client.")}
               </p>

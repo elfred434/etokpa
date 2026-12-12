@@ -13,8 +13,10 @@ import { ThemeProvider } from './context/ThemeContext';
 import { initEcho } from './services/realtime/echo';
 import AppErrorBoundary from './components/errors/AppErrorBoundary';
 import { captureFrontendError, installGlobalErrorHandlers } from './services/errors/frontendErrorReporter';
+import { registerBeninMapsServiceWorker } from './utils/beninMap';
 
 installGlobalErrorHandlers();
+registerBeninMapsServiceWorker();
 
 try {
   initEcho();

@@ -16,6 +16,7 @@ import MIcon from '../../components/shared/MIcon';
 import { adminDialogs } from '../../components/shared/AdminActionDialogs';
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
+import { BENIN_BOUNDS, BENIN_CENTER, buildOrganicMapsUrl } from '../../utils/beninMap';
 
 // Styles CSS locaux injectés dans la page.
 const DESIGN_CSS = `
@@ -490,7 +491,13 @@ export default function AdminZonesPage() {
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     if (!mapElRef.current || mapRef.current) return;
-    const map = L.map(mapElRef.current, { zoomControl: false, attributionControl: false, minZoom: 5 });
+    const map = L.map(mapElRef.current, {
+      zoomControl: false,
+      attributionControl: false,
+      minZoom: 6,
+      maxBounds: BENIN_BOUNDS,
+      maxBoundsViscosity: 0.7,
+    });
     map.setView(VUE_BENIN, 7);
     L.control.attribution({ position: 'bottomleft', prefix: false }).addAttribution('© OpenStreetMap contributors').addTo(map);
     tileRef.current = L.tileLayer(TILE_URLS[tileIdx], { maxZoom: 19 }).addTo(map);
@@ -719,7 +726,23 @@ export default function AdminZonesPage() {
                   </div>
                 )}
                 <div ref={mapElRef} className="w-full h-full relative" id="map-canvas"></div>
-                <div className="tokpa-map-quiet absolute bottom-3 right-3 z-[1000] flex max-w-[calc(100%-1rem)] flex-wrap justify-end gap-2"> <button className="bg-bg-card w-10 h-10 rounded-full flex items-center justify-center shadow-md border border-border-default hover:bg-app text-text-main" onClick={() => mapRef.current?.zoomIn()}> <MIcon name="zoom_in" /> </button> <button className="bg-bg-card w-10 h-10 rounded-full flex items-center justify-center shadow-md border border-border-default hover:bg-app text-text-main" onClick={() => mapRef.current?.zoomOut()}> <MIcon name="zoom_out" /> </button> <button className="flex h-10 items-center gap-2 rounded-full border border-border-default bg-bg-card px-3 font-label text-text-main shadow-md hover:bg-app" onClick={() => setTileIdx((i) => (i + 1) % TILE_URLS.length)}> <MIcon name="layers" />
+                <div className="tokpa-map-quiet absolute bottom-3 right-3 z-[1000] flex max-w-[calc(100%-1rem)] flex-wrap justify-end gap-2">
+                  <a
+                    className="flex h-10 items-center gap-1.5 rounded-full border border-border-default bg-bg-card px-3 font-label text-text-main shadow-md hover:bg-app"
+                    href={(() => {
+                      const pt = hullZonePts?.[0];
+                      return pt
+                        ? buildOrganicMapsUrl(pt[0], pt[1], sel?.nom || 'TOKPa Bénin')
+                        : buildOrganicMapsUrl(BENIN_CENTER[0], BENIN_CENTER[1], sel?.nom || 'Bénin');
+                    })()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={tx('Ouvrir la zone dans Organic Maps')}
+                  >
+                    <MIcon name="explore" />
+                    <span className="hidden sm:inline">Organic Maps</span>
+                  </a>
+                  <button className="bg-bg-card w-10 h-10 rounded-full flex items-center justify-center shadow-md border border-border-default hover:bg-app text-text-main" onClick={() => mapRef.current?.zoomIn()}> <MIcon name="zoom_in" /> </button> <button className="bg-bg-card w-10 h-10 rounded-full flex items-center justify-center shadow-md border border-border-default hover:bg-app text-text-main" onClick={() => mapRef.current?.zoomOut()}> <MIcon name="zoom_out" /> </button> <button className="flex h-10 items-center gap-2 rounded-full border border-border-default bg-bg-card px-3 font-label text-text-main shadow-md hover:bg-app" onClick={() => setTileIdx((i) => (i + 1) % TILE_URLS.length)}> <MIcon name="layers" />
                                 <span className="hidden sm:inline">{tx("Calques")}</span>
                             </button> </div> </div>  <div className="rounded-[14px] bg-bg-card p-4 card-shadow sm:p-lg"> <div className="mb-md flex flex-wrap items-start justify-between gap-2"> <h2 className="min-w-0 break-words font-h2 text-h2 text-text-main">{tr(`Points de repère — Zone ${sel ? sel.nom : "—"}`, `Landmarks — zone ${sel ? sel.nom : "—"}`)}</h2> <button className="text-primary hover:text-primary-hover font-label flex items-center gap-1 group" onClick={openLmModal}> <MIcon name="add_circle" className="text-[18px]" />
                                 {tx("Ajouter")}

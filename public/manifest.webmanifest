@@ -1,0 +1,18 @@
+{
+  "name": "TOKPa — Marché Digital Bénin",
+  "short_name": "TOKPa",
+  "description": "Marché en ligne du Bénin avec suivi de livraison et carte du Bénin hors-ligne.",
+  "lang": "fr-BJ",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fffbf7",
+  "theme_color": "#ed8b24",
+  "icons": [
+    {
+      "src": "/og-image.jpg",
+      "sizes": "1200x630",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
