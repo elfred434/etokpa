@@ -19,7 +19,7 @@ import { useLanguage } from '../../../context/LanguageContext';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
 import { tr, tx } from '../../../i18n/tx';
 import { orderLineName } from '../../../utils/orderLine';
-import { buildOrganicMapsUrl, DANTOKPA_COORDS } from '../../../utils/beninMap';
+import { buildOrganicMapsUrl, DANTOKPA_COORDS, extractZoneBoundsFromGeo } from '../../../utils/beninMap';
 import LivreurDecisionButtons from '../LivreurDecisionButtons';
 
 const GPS_INTERVAL_MS = 20_000;
@@ -194,11 +194,19 @@ export default function LivreurCoursePage() {
   }
 
   // Retourne le rendu JSX du composant.
-  const lm = order.landmark as { latitude?: number | string; longitude?: number | string } | null | undefined;
+  const lm = order.landmark as {
+    latitude?: number | string;
+    longitude?: number | string;
+    zone?: { nom?: string | null; polygone_geo?: unknown } | null;
+  } | null | undefined;
   const lmLat = lm?.latitude != null ? Number(lm.latitude) : NaN;
   const lmLng = lm?.longitude != null ? Number(lm.longitude) : NaN;
   const destCoords: [number, number] | null =
     Number.isFinite(lmLat) && Number.isFinite(lmLng) ? [lmLat, lmLng] : null;
+  const zoneName = lm?.zone?.nom || null;
+  const zoneBounds = lm?.zone?.polygone_geo
+    ? extractZoneBoundsFromGeo(lm.zone.polygone_geo, destCoords ? [destCoords] : [])
+    : null;
   const navCoords = destCoords ?? coords ?? DANTOKPA_COORDS;
   const organicMapsHref = buildOrganicMapsUrl(navCoords[0], navCoords[1], destination(order));
 
@@ -212,6 +220,8 @@ export default function LivreurCoursePage() {
               riderName={currentUserName() ?? undefined}
               destinationCoords={destCoords}
               destinationLabel={destination(order)}
+              zoneName={zoneName}
+              zoneBounds={zoneBounds}
             />
           </div>
           {badge && (

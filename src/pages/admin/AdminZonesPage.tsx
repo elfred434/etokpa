@@ -16,7 +16,7 @@ import MIcon from '../../components/shared/MIcon';
 import { adminDialogs } from '../../components/shared/AdminActionDialogs';
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
-import { BENIN_BOUNDS, BENIN_CENTER, buildOrganicMapsUrl } from '../../utils/beninMap';
+import { BENIN_BOUNDS, BENIN_CENTER, boundsFromPoints, buildOrganicMapsUrl, DANTOKPA_COORDS } from '../../utils/beninMap';
 
 // Styles CSS locaux injectés dans la page.
 const DESIGN_CSS = `
@@ -46,7 +46,6 @@ const TILE_URLS = [
   'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
 ];
-const VUE_BENIN: L.LatLngExpression = [8.0, 2.3];
 
 type Pt = { nom: string; lat: number; lng: number };
 
@@ -494,13 +493,19 @@ export default function AdminZonesPage() {
     const map = L.map(mapElRef.current, {
       zoomControl: false,
       attributionControl: false,
-      minZoom: 6,
-      maxBounds: BENIN_BOUNDS,
-      maxBoundsViscosity: 0.7,
+      minZoom: 11,
+      maxZoom: 17,
+      maxBounds: boundsFromPoints([DANTOKPA_COORDS], 0.06),
+      maxBoundsViscosity: 0.85,
     });
-    map.setView(VUE_BENIN, 7);
+    map.setView(DANTOKPA_COORDS, 13);
     L.control.attribution({ position: 'bottomleft', prefix: false }).addAttribution('© OpenStreetMap contributors').addTo(map);
-    tileRef.current = L.tileLayer(TILE_URLS[tileIdx], { maxZoom: 19 }).addTo(map);
+    tileRef.current = L.tileLayer(TILE_URLS[tileIdx], {
+      maxZoom: 17,
+      keepBuffer: 1,
+      updateWhenIdle: true,
+      updateWhenZooming: false,
+    }).addTo(map);
     vecRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     return () => {
@@ -555,7 +560,12 @@ export default function AdminZonesPage() {
     const map = mapRef.current;
     if (!t || !map) return;
     map.removeLayer(t);
-    tileRef.current = L.tileLayer(TILE_URLS[tileIdx], { maxZoom: 19 }).addTo(map);
+    tileRef.current = L.tileLayer(TILE_URLS[tileIdx], {
+      maxZoom: 17,
+      keepBuffer: 1,
+      updateWhenIdle: true,
+      updateWhenZooming: false,
+    }).addTo(map);
   }, [tileIdx]);
 
   // Enregistre les écouteurs d’événements navigateur et les nettoie au démontage.
@@ -640,9 +650,18 @@ export default function AdminZonesPage() {
       if (active) cadrage.push([lat, lng]);
     }
     if (selId != null) {
+      if (cadrage.length >= 1) {
+        const zoneScope = boundsFromPoints(cadrage as [number, number][], 0.012);
+        map.setMaxBounds(zoneScope);
+        map.setMinZoom(12);
+      }
       if (cadrage.length >= 2) map.fitBounds(L.latLngBounds(cadrage), { padding: [50, 50], maxZoom: 16, animate: true });
       else if (cadrage.length === 1) map.setView(cadrage[0], 15, { animate: true });
-      else map.setView(VUE_BENIN, 7, { animate: true });
+      else {
+        map.setMaxBounds(boundsFromPoints([DANTOKPA_COORDS], 0.06));
+        map.setMinZoom(11);
+        map.setView(DANTOKPA_COORDS, 13, { animate: true });
+      }
     } else {
       const all: L.LatLngExpression[] = [];
       for (const z of zones) all.push(...polyPoints(z.polygone_geo).map((p) => [p.lat, p.lng] as L.LatLngExpression));
@@ -651,8 +670,15 @@ export default function AdminZonesPage() {
         const lng = Number(lm.longitude);
         if (Number.isFinite(lat) && Number.isFinite(lng)) all.push([lat, lng]);
       }
-      if (all.length >= 2) map.fitBounds(L.latLngBounds(all), { padding: [40, 40], maxZoom: 14, animate: true });
-      else map.setView(VUE_BENIN, 7, { animate: true });
+      if (all.length >= 2) {
+        map.setMaxBounds(boundsFromPoints(all as [number, number][], 0.025));
+        map.setMinZoom(10);
+        map.fitBounds(L.latLngBounds(all), { padding: [40, 40], maxZoom: 14, animate: true });
+      } else {
+        map.setMaxBounds(BENIN_BOUNDS);
+        map.setMinZoom(11);
+        map.setView(DANTOKPA_COORDS, 13, { animate: true });
+      }
     }
   }, [zones, landmarks, selId, sombre]);
 

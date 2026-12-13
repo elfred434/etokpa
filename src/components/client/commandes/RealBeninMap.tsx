@@ -1,5 +1,5 @@
-// Carte Leaflet centrée sur le Bénin (mode hors-ligne PWA + passerelle Organic Maps) affichant Dantokpa, le livreur et la destination.
-import { useEffect, useState } from 'react';
+// Carte Leaflet cadrée strictement sur la zone de livraison (optimisée connexion lente + cache hors-ligne + Organic Maps).
+import { useEffect, useMemo, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -7,11 +7,12 @@ import toast from 'react-hot-toast';
 import { useLanguage } from '../../../context/LanguageContext';
 import { tr, tx } from '../../../i18n/tx';
 import {
-  BENIN_BOUNDS,
-  BENIN_KEY_CITIES,
+  boundsFromPoints,
   buildOrganicMapsUrl,
   countCachedBeninTiles,
-  precacheBeninMapTiles,
+  precacheZoneTiles,
+  type LatLngBoundsTuple,
+  type LatLngTuple,
 } from '../../../utils/beninMap';
 
 export const DANTOKPA_COORDS: [number, number] = [6.3725, 2.4332];
@@ -51,34 +52,27 @@ const clientIcon = L.divIcon({
   iconAnchor: [20, 20],
 });
 
-const cityIcon = L.divIcon({
-  className: 'custom-leaflet-marker-city',
-  html: `
-    <div style="background-color: #1f2937; width: 12px; height: 12px; border-radius: 50%; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>
-  `,
-  iconSize: [12, 12],
-  iconAnchor: [6, 6],
-});
-
-// Composant React MapRecenterController : gère le recentrage ou la vue d'ensemble du Bénin.
-function MapRecenterController({
+// Composant React MapZoneController : garde la carte strictement cadrée sur la zone active.
+function MapZoneController({
   center,
-  viewMode,
+  zoneBounds,
+  recenterSignal,
 }: {
-  center: [number, number];
-  viewMode: 'route' | 'benin';
+  center: LatLngTuple;
+  zoneBounds: LatLngBoundsTuple;
+  recenterSignal: number;
 }) {
   useLanguage();
   const map = useMap();
 
   useEffect(() => {
-    if (viewMode === 'benin') {
-      map.fitBounds(BENIN_BOUNDS, { padding: [20, 20], maxZoom: 8, animate: true });
-    } else {
-      const targetZoom = map.getZoom() < 11 ? 14 : map.getZoom();
-      map.setView(center, targetZoom, { animate: true });
-    }
-  }, [center, viewMode, map]);
+    map.setMaxBounds?.(zoneBounds);
+    map.fitBounds(zoneBounds, { padding: [24, 24], maxZoom: 15, animate: true });
+  }, [zoneBounds, recenterSignal, map]);
+
+  useEffect(() => {
+    map.setView(center, Math.max(13, Math.min(16, map.getZoom())), { animate: true });
+  }, [center, map]);
 
   return null;
 }
@@ -88,19 +82,23 @@ interface RealBeninMapProps {
   riderName?: string;
   destinationCoords?: [number, number] | null;
   destinationLabel?: string;
+  zoneName?: string | null;
+  zoneBounds?: LatLngBoundsTuple | null;
   onRecenterRider?: () => void;
 }
 
-// Composant React RealBeninMap : prépare l’état et affiche la carte du Bénin + contrôles hors-ligne & Organic Maps.
+// Composant React RealBeninMap : n’affiche que la zone concernée (connexion lente + cache hors-ligne + Organic Maps).
 export default function RealBeninMap({
   riderCoords = null,
   riderName,
   destinationCoords = null,
   destinationLabel,
+  zoneName = null,
+  zoneBounds = null,
   onRecenterRider,
 }: RealBeninMapProps) {
   useLanguage();
-  const [viewMode, setViewMode] = useState<'route' | 'benin'>('route');
+  const [recenterSignal, setRecenterSignal] = useState(0);
   const [cachedTilesCount, setCachedTilesCount] = useState(0);
   const [cachingProgress, setCachingProgress] = useState<{ done: number; total: number } | null>(null);
   const [isOnline, setIsOnline] = useState(
@@ -123,37 +121,41 @@ export default function RealBeninMap({
     };
   }, []);
 
-  const mapCenter: [number, number] = riderCoords ?? destinationCoords ?? DANTOKPA_COORDS;
-  const routePath: [number, number][] = [
-    DANTOKPA_COORDS,
-    ...(riderCoords ? [riderCoords] : []),
-    ...(destinationCoords ? [destinationCoords] : []),
-  ];
+  const routePoints = useMemo<LatLngTuple[]>(() => {
+    const pts: LatLngTuple[] = [DANTOKPA_COORDS];
+    if (riderCoords) pts.push(riderCoords);
+    if (destinationCoords) pts.push(destinationCoords);
+    return pts;
+  }, [riderCoords, destinationCoords]);
 
+  const activeZoneBounds = useMemo<LatLngBoundsTuple>(
+    () => zoneBounds ?? boundsFromPoints(routePoints, 0.015),
+    [zoneBounds, routePoints],
+  );
+
+  const mapCenter: LatLngTuple = riderCoords ?? destinationCoords ?? DANTOKPA_COORDS;
   const targetCoords = destinationCoords ?? riderCoords ?? DANTOKPA_COORDS;
   const targetLabel =
-    destinationLabel || (destinationCoords ? tx('Point de livraison TOKPa') : tx('Marché Dantokpa, Bénin'));
+    destinationLabel || zoneName || (destinationCoords ? tx('Point de livraison TOKPa') : tx('Marché Dantokpa'));
   const organicMapsHref = buildOrganicMapsUrl(targetCoords[0], targetCoords[1], targetLabel);
 
-  const handlePrecacheBenin = async () => {
+  const handlePrecacheZone = async () => {
     if (cachingProgress) return;
     setCachingProgress({ done: 0, total: 1 });
     try {
-      const result = await precacheBeninMapTiles((done, total) => {
+      const result = await precacheZoneTiles(activeZoneBounds, (done, total) => {
         setCachingProgress({ done, total });
       });
       setCachedTilesCount(result.cached);
       if (result.cached > 0) {
         toast.success(
           tr(
-            `Carte du Grand Cotonou (Bénin) prête hors-ligne (${result.cached} tuiles en cache).`,
-            `Grand Cotonou (Benin) map ready offline (${result.cached} cached tiles).`,
+            `Zone enregistrée hors-ligne (${result.cached} tuiles légères).`,
+            `Zone saved offline (${result.cached} lightweight tiles).`,
           ),
         );
       } else {
-        toast.error(
-          tx('Impossible de mettre la carte en cache hors-ligne pour le moment.'),
-        );
+        toast.error(tx('Impossible de mettre la zone en cache hors-ligne pour le moment.'));
       }
     } finally {
       setCachingProgress(null);
@@ -166,34 +168,30 @@ export default function RealBeninMap({
       <MapContainer
         center={mapCenter}
         zoom={14}
-        minZoom={7}
-        maxBounds={BENIN_BOUNDS}
-        maxBoundsViscosity={0.75}
+        minZoom={12}
+        maxZoom={17}
+        maxBounds={activeZoneBounds}
+        maxBoundsViscosity={0.95}
         scrollWheelZoom={false}
         className="w-full h-full rounded-b-none"
         style={{ height: '100%', width: '100%', minHeight: '450px' }}
       >
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; OSM France'
-          maxZoom={19}
+          maxZoom={17}
+          keepBuffer={1}
+          updateWhenIdle
+          updateWhenZooming={false}
           url="https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png"
         />
 
-        <MapRecenterController center={mapCenter} viewMode={viewMode} />
+        <MapZoneController
+          center={mapCenter}
+          zoneBounds={activeZoneBounds}
+          recenterSignal={recenterSignal}
+        />
 
-        <Polyline positions={routePath} color="#f97316" weight={5} opacity={0.85} dashArray="10, 8" />
-
-        {viewMode === 'benin' &&
-          BENIN_KEY_CITIES.map((city) => (
-            <Marker key={city.nom} position={city.coords} icon={cityIcon}>
-              <Popup>
-                <div className="text-center font-sans p-1">
-                  <strong className="block text-text-main font-bold">{city.nom}</strong>
-                  <span className="text-xs text-text-secondary">{tx('Bénin')}</span>
-                </div>
-              </Popup>
-            </Marker>
-          ))}
+        <Polyline positions={routePoints} color="#f97316" weight={5} opacity={0.85} dashArray="10, 8" />
 
         <Marker position={DANTOKPA_COORDS} icon={sellerIcon}>
           <Popup>
@@ -235,21 +233,16 @@ export default function RealBeninMap({
           </span>
         )}
 
-        <button
-          type="button"
-          onClick={() => setViewMode((m) => (m === 'route' ? 'benin' : 'route'))}
-          title={viewMode === 'route' ? tx('Afficher toute la carte du Bénin') : tx('Revenir sur la course')}
-          className="inline-flex items-center gap-1 rounded-full border border-border-default bg-bg-card px-3 py-1.5 text-xs font-semibold text-text-main shadow-md hover:bg-bg-secondary transition-colors cursor-pointer"
-        >
-          <span className="material-symbols-outlined !text-[16px] text-primary">public</span>
-          <span>{viewMode === 'route' ? tx('Vue Bénin') : tx('Vue course')}</span>
-        </button>
+        <span className="inline-flex items-center gap-1 rounded-full border border-border-default bg-bg-card px-3 py-1.5 text-xs font-semibold text-text-main shadow-md">
+          <span className="material-symbols-outlined !text-[16px] text-primary">location_on</span>
+          <span className="max-w-[140px] truncate">{zoneName || tx('Zone active')}</span>
+        </span>
 
         <button
           type="button"
-          onClick={() => void handlePrecacheBenin()}
+          onClick={() => void handlePrecacheZone()}
           disabled={Boolean(cachingProgress)}
-          title={tx('Enregistrer les tuiles du Grand Cotonou (Bénin) pour la navigation hors-ligne')}
+          title={tx('Enregistrer uniquement cette zone pour les connexions lentes ou hors-ligne')}
           className="inline-flex items-center gap-1 rounded-full border border-border-default bg-bg-card px-3 py-1.5 text-xs font-semibold text-text-main shadow-md hover:bg-bg-secondary transition-colors cursor-pointer disabled:opacity-70"
         >
           <span className="material-symbols-outlined !text-[16px] text-success-dark">
@@ -259,8 +252,8 @@ export default function RealBeninMap({
             {cachingProgress
               ? `${cachingProgress.done}/${cachingProgress.total}`
               : cachedTilesCount > 0
-                ? tx('Bénin hors-ligne')
-                : tx('Carte hors-ligne')}
+                ? tx('Zone hors-ligne')
+                : tx('Sauver la zone')}
           </span>
         </button>
 
@@ -268,7 +261,7 @@ export default function RealBeninMap({
           href={organicMapsHref}
           target="_blank"
           rel="noopener noreferrer"
-          title={tx('Ouvrir ces coordonnées dans Organic Maps (carte hors-ligne du Bénin)')}
+          title={tx('Ouvrir cette zone dans Organic Maps')}
           className="inline-flex items-center gap-1 rounded-full border border-border-default bg-bg-card px-3 py-1.5 text-xs font-semibold text-text-main shadow-md hover:bg-bg-secondary transition-colors"
         >
           <span className="material-symbols-outlined !text-[16px] text-info-dark">explore</span>
@@ -279,13 +272,14 @@ export default function RealBeninMap({
       <button
         type="button"
         onClick={() => {
-          setViewMode('route');
+          setRecenterSignal((n) => n + 1);
           onRecenterRider?.();
         }}
-        title={tx("Recentrer sur la position temps réel du livreur")}
+        aria-label={tx("Recentrer sur la zone")}
+        title={tx("Recentrer sur la zone")}
         className="absolute bottom-6 right-6 z-[400] w-12 h-12 bg-bg-card rounded-full flex items-center justify-center border border-border-default shadow-xl hover:bg-bg-secondary transition-transform active:scale-95 cursor-pointer"
       >
-        <span className="material-symbols-outlined text-text-main">my_location</span>
+        <span aria-hidden="true" className="material-symbols-outlined text-text-main">my_location</span>
       </button>
     </div>
   );

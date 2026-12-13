@@ -19,6 +19,7 @@ import { catalogApi, ordersApi, paymentsApi } from '../../../services/api';
 import { landmarksApi } from '../../../services/api/landmarks';
 import { extractOrdersPage, isOwnOrder, parseOrderIdParam } from '../../../utils/ownOrder';
 import { resolveOrderDestinationCoords, type LandmarkRecord, type ZoneWithLandmarks } from '../../../utils/landmarkCoords';
+import { extractZoneBoundsFromGeo, type LatLngBoundsTuple } from '../../../utils/beninMap';
 import { alertApiError, extractApiError, formatApiError } from '../../../utils/apiError';
 import { tr, tx } from '../../../i18n/tx';
 import { captureFrontendError } from '../../../services/errors/frontendErrorReporter';
@@ -102,6 +103,7 @@ export default function OrderTrackingPage() {
   const [deniedOrderId, setDeniedOrderId] = useState<number | null>(null);
   const [destCoords, setDestCoords] = useState<[number, number] | null>(null);
   const [destZoneName, setDestZoneName] = useState<string | null>(null);
+  const [destZoneBounds, setDestZoneBounds] = useState<LatLngBoundsTuple | null>(null);
   const [paying, setPaying] = useState(false);
   const payLock = useRef(false);
   const prevSelectedIdRef = useRef<number | null>(requestedOrderId);
@@ -307,11 +309,13 @@ export default function OrderTrackingPage() {
     if (!order?.landmark?.id && !order?.description_lieu) {
       setDestCoords(null);
       setDestZoneName(null);
+      setDestZoneBounds(null);
       return;
     }
     if (verifiedOrderId !== selectedId) {
       setDestCoords(null);
       setDestZoneName(null);
+      setDestZoneBounds(null);
       return;
     }
     let alive = true;
@@ -337,6 +341,17 @@ export default function OrderTrackingPage() {
         if (!alive) return;
         setDestCoords(coords);
         setDestZoneName(zoneName);
+        const orderZoneId = order.landmark?.zone_id ?? (order.landmark as { zone?: { id?: number } } | null)?.zone?.id;
+        const matchedZone = zonesList.find(
+          (z) =>
+            (orderZoneId != null && Number(z.id) === Number(orderZoneId)) ||
+            (zoneName && String(z.nom ?? '').toLowerCase() === zoneName.toLowerCase()),
+        ) as (ZoneWithLandmarks & { polygone_geo?: unknown }) | undefined;
+        const fallbackPts: [number, number][] = coords ? [coords] : [];
+        const zonePolygonBounds = matchedZone
+          ? extractZoneBoundsFromGeo(matchedZone.polygone_geo, fallbackPts)
+          : null;
+        setDestZoneBounds(zonePolygonBounds);
       })
       .catch(() => {
       });
@@ -430,6 +445,8 @@ export default function OrderTrackingPage() {
               riderName={rider?.nom_complet}
               destinationCoords={destCoords}
               destinationLabel={[destZoneName, order?.landmark?.nom, order?.description_lieu].filter(Boolean).join(' — ')}
+              zoneName={destZoneName}
+              zoneBounds={destZoneBounds}
             />
           </section>
         )}

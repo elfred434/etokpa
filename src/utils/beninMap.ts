@@ -1,6 +1,7 @@
-// Utilitaires cartographiques du Bénin : emprise nationale, cache hors-ligne PWA et liens Organic Maps.
+// Utilitaires cartographiques du Bénin : cadrage strict par zone, cache hors-ligne léger et liens Organic Maps.
 
 export type LatLngTuple = [number, number];
+export type LatLngBoundsTuple = [LatLngTuple, LatLngTuple];
 
 export interface GeoBBox {
   minLat: number;
@@ -13,7 +14,7 @@ export const BENIN_CENTER: LatLngTuple = [9.3077, 2.3158];
 export const DANTOKPA_COORDS: LatLngTuple = [6.3725, 2.4332];
 
 // Emprise géographique du Bénin (Sud Grand-Popo/Cotonou -> Nord Malanville)
-export const BENIN_BOUNDS: [LatLngTuple, LatLngTuple] = [
+export const BENIN_BOUNDS: LatLngBoundsTuple = [
   [6.14, 0.77],
   [12.42, 3.85],
 ];
@@ -40,6 +41,87 @@ export const BENIN_TILE_CACHE_NAME = 'tokpa-benin-maps-v1';
 
 const OSM_FR_SUBDOMAINS = ['a', 'b', 'c'] as const;
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Construit une emprise serrée autour d’une zone ou d’une liste de points, bornée au Bénin.
+ */
+export function boundsFromPoints(
+  points: LatLngTuple[],
+  paddingDeg = 0.015,
+): LatLngBoundsTuple {
+  const valid = points.filter(([lat, lng]) => Number.isFinite(lat) && Number.isFinite(lng));
+  const list = valid.length > 0 ? valid : [DANTOKPA_COORDS];
+
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  for (const [lat, lng] of list) {
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+  }
+
+  return [
+    [
+      clamp(minLat - paddingDeg, BENIN_BOUNDS[0][0], BENIN_BOUNDS[1][0]),
+      clamp(minLng - paddingDeg, BENIN_BOUNDS[0][1], BENIN_BOUNDS[1][1]),
+    ],
+    [
+      clamp(maxLat + paddingDeg, BENIN_BOUNDS[0][0], BENIN_BOUNDS[1][0]),
+      clamp(maxLng + paddingDeg, BENIN_BOUNDS[0][1], BENIN_BOUNDS[1][1]),
+    ],
+  ];
+}
+
+export function bboxFromBounds(bounds: LatLngBoundsTuple): GeoBBox {
+  return {
+    minLat: Math.min(bounds[0][0], bounds[1][0]),
+    maxLat: Math.max(bounds[0][0], bounds[1][0]),
+    minLng: Math.min(bounds[0][1], bounds[1][1]),
+    maxLng: Math.max(bounds[0][1], bounds[1][1]),
+  };
+}
+
+/**
+ * Extrait une emprise cartographique depuis un polygone_geo backend + points de secours.
+ */
+export function extractZoneBoundsFromGeo(
+  polygoneGeo: unknown,
+  fallbackPoints: LatLngTuple[] = [],
+  paddingDeg = 0.012,
+): LatLngBoundsTuple | null {
+  const pts: LatLngTuple[] = [...fallbackPoints];
+  let coords: unknown = polygoneGeo;
+  if (coords && typeof coords === 'object' && !Array.isArray(coords) && 'coordinates' in coords) {
+    coords = (coords as { coordinates?: unknown }).coordinates;
+  }
+  if (Array.isArray(coords) && Array.isArray(coords[0]) && Array.isArray((coords[0] as unknown[])[0])) {
+    coords = coords[0];
+  }
+  if (Array.isArray(coords)) {
+    for (const pt of coords) {
+      if (pt && typeof pt === 'object' && !Array.isArray(pt)) {
+        const rec = pt as Record<string, unknown>;
+        const lat = Number(rec.latitude ?? rec.lat ?? rec[0]);
+        const lng = Number(rec.longitude ?? rec.lng ?? rec[1]);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) pts.push([lat, lng]);
+      } else if (Array.isArray(pt) && pt.length >= 2) {
+        const a = Number(pt[0]);
+        const b = Number(pt[1]);
+        if (Number.isFinite(a) && Number.isFinite(b)) {
+          pts.push(a >= b ? [a, b] : [b, a]);
+        }
+      }
+    }
+  }
+  return pts.length > 0 ? boundsFromPoints(pts, paddingDeg) : null;
+}
+
 function lngToTileX(lng: number, zoom: number): number {
   return Math.floor(((lng + 180) / 360) * 2 ** zoom);
 }
@@ -52,12 +134,12 @@ function latToTileY(lat: number, zoom: number): number {
 }
 
 /**
- * Calcule les URLs de tuiles OSM France (sans clé API) pour une zone du Bénin.
+ * Calcule les URLs de tuiles OSM France (sans clé API) pour une zone précise.
  */
 export function buildBeninTileUrls(
   bbox: GeoBBox = GRAND_COTONOU_BBOX,
-  minZoom = 11,
-  maxZoom = 13,
+  minZoom = 13,
+  maxZoom = 14,
 ): string[] {
   const urls: string[] = [];
   for (let z = minZoom; z <= maxZoom; z++) {
@@ -86,10 +168,11 @@ export async function countCachedBeninTiles(): Promise<number> {
   }
 }
 
-export async function precacheBeninMapTiles(
+export async function precacheZoneTiles(
+  bounds: LatLngBoundsTuple,
   onProgress?: (done: number, total: number) => void,
 ): Promise<{ total: number; cached: number; newlyCached: number }> {
-  const urls = buildBeninTileUrls();
+  const urls = buildBeninTileUrls(bboxFromBounds(bounds), 13, 14);
   const total = urls.length;
   if (typeof window === 'undefined' || !('caches' in window)) {
     return { total, cached: 0, newlyCached: 0 };
@@ -125,8 +208,20 @@ export async function precacheBeninMapTiles(
     }
   };
 
-  await Promise.all(Array.from({ length: 4 }, () => worker()));
+  await Promise.all(Array.from({ length: 2 }, () => worker()));
   return { total, cached, newlyCached };
+}
+
+export async function precacheBeninMapTiles(
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ total: number; cached: number; newlyCached: number }> {
+  return precacheZoneTiles(
+    [
+      [GRAND_COTONOU_BBOX.minLat, GRAND_COTONOU_BBOX.minLng],
+      [GRAND_COTONOU_BBOX.maxLat, GRAND_COTONOU_BBOX.maxLng],
+    ],
+    onProgress,
+  );
 }
 
 export function registerBeninMapsServiceWorker(): void {
