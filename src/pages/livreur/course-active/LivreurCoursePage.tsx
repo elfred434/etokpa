@@ -342,8 +342,15 @@ export default function LivreurCoursePage() {
           </div>
 
           <div className="space-y-md bg-bg-card p-lg shadow-[0_-4px_20px_rgba(0,0,0,0.03)]">
+            {order.accepted && (
+              <div className="flex items-center justify-center gap-1.5 rounded-lg bg-success-light px-3 py-2 text-xs font-bold text-success-dark">
+                <MIcon name="check_circle" className="text-[16px]" />
+                <span>{tx("Course acceptée")}</span>
+              </div>
+            )}
             <LivreurDecisionButtons
               orderId={order.id}
+              accept={!order.accepted}
               layout="stack"
               disabled={busy}
               onAccepted={() => setReloadKey((k) => k + 1)}

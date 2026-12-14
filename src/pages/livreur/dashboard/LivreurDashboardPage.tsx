@@ -204,6 +204,7 @@ export default function LivreurDashboardPage() {
                 <div className="mt-3">
                   <LivreurDecisionButtons
                     orderId={active.id}
+                    accept={!active.accepted}
                     layout="stack"
                     onAccepted={() => navigate({ to: '/livreur/course', search: { commande: active.id } })}
                     onRefused={() => drop(active.id)}
@@ -243,7 +244,14 @@ export default function LivreurDashboardPage() {
                       <MIcon name="inventory_2" className="text-on-surface-variant" />
                     </div>
                     <div>
-                      <h4 className="font-h3 text-h3">{o.landmark?.nom ?? tx("Point de repère non renseigné")}</h4>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="font-h3 text-h3">{o.landmark?.nom ?? tx("Point de repère non renseigné")}</h4>
+                        {o.accepted && (
+                          <span className="rounded-full bg-success-light px-2 py-0.5 text-[11px] font-bold text-success-dark">
+                            {tx("Acceptée")}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-secondary">
                         {tokRef(o.id)} • {tr(`${articlesCount(o)} article(s)`, `${articlesCount(o)} item(s)`)} • {statutLabel(o.statut)}
                       </p>
@@ -255,6 +263,7 @@ export default function LivreurDashboardPage() {
                     </div>
                     <LivreurDecisionButtons
                       orderId={o.id}
+                      accept={!o.accepted}
                       onAccepted={() => navigate({ to: '/livreur/course', search: { commande: o.id } })}
                       onRefused={() => drop(o.id)}
                     />

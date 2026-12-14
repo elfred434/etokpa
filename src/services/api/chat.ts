@@ -6,9 +6,11 @@ export interface ConversationItem {
   order_id: number;
   client_id: number;
   livreur_id: number;
+  statut?: 'ouverte' | 'fermee' | string | null;
+  closed_at?: string | null;
   created_at: string;
   updated_at: string;
-  order?: Record<string, unknown>;
+  order?: ({ id?: number; statut?: string | null } & Record<string, unknown>) | null;
 }
 
 export interface MessageItem {
@@ -24,6 +26,20 @@ export interface MessageItem {
     prenom: string;
     nom_complet: string;
   };
+}
+
+export function isConversationClosed(
+  conversation?: {
+    statut?: string | null;
+    closed_at?: string | null;
+    order?: { statut?: string | null } | null;
+  } | null,
+  orderStatus?: string | null,
+): boolean {
+  if (!conversation && !orderStatus) return false;
+  if (conversation?.statut === 'fermee' || Boolean(conversation?.closed_at)) return true;
+  const st = String(orderStatus ?? conversation?.order?.statut ?? '').toLowerCase();
+  return st === 'livre' || st === 'annule';
 }
 
 // Regroupe les appels API du module chat.

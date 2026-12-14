@@ -7,18 +7,21 @@ import ClientNavbar from '../../../components/layout/client/ClientNavbar';
 import ClientBottomNav from '../../../components/layout/client/ClientBottomNav';
 import MIcon from '../../../components/shared/MIcon';
 import { MessagingShellSkeleton } from '../../../components/shared/Skeleton';
-import { alertApiError } from '../../../utils/apiError';
+import { alertApiError, apiErrorStatus } from '../../../utils/apiError';
 import { useLanguage } from '../../../context/LanguageContext';
 import { useAuthGuard } from '../../../hooks/useAuthGuard';
 import { subscribeRealtimeRefresh } from '../../../hooks/useRealtimeNotifications';
 import { useGlobalRefreshTick } from '../../../hooks/useRefresh';
 import { windowEcho } from '../../../services/realtime/echo';
-import { chatApi, ordersApi, type ConversationItem, type MessageItem } from '../../../services/api';
+import { chatApi, isConversationClosed, ordersApi, type ConversationItem, type MessageItem } from '../../../services/api';
 import { tx } from '../../../i18n/tx';
 
 interface UIConversation {
   id: number;
   orderId: number | null;
+  statut?: string | null;
+  closedAt?: string | null;
+  orderStatut?: string | null;
   riderName: string;
   riderInitials: string;
   orderCode: string;
@@ -102,18 +105,24 @@ export default function MessagingPage() {
         .getConversations()
         .then((res) => {
           const list = (res?.data || (Array.isArray(res) ? res : [])) as Array<
-            ConversationItem & { order?: { id?: number } | null }
+            ConversationItem & { order?: { id?: number; statut?: string | null } | null }
           >;
           if (Array.isArray(list) && list.length > 0) {
             const mapped: UIConversation[] = list.map((c) => {
               const orderId = c.order_id ?? c.order?.id ?? null;
+              const closed = isConversationClosed(c);
               return {
                 id: c.id,
                 orderId,
+                statut: c.statut ?? null,
+                closedAt: c.closed_at ?? null,
+                orderStatut: c.order?.statut ?? null,
                 riderName: isFr ? 'Livreur TOKPa' : 'TOKPa Rider',
                 riderInitials: 'LK',
                 orderCode: orderId ? `#TOK-${orderId}` : '—',
-                lastMessage: isFr ? 'Discussion en cours…' : 'Ongoing discussion…',
+                lastMessage: closed
+                  ? (isFr ? 'Conversation fermée' : 'Conversation closed')
+                  : (isFr ? 'Discussion en cours…' : 'Ongoing discussion…'),
                 time: fmtTime(c.updated_at),
               };
             });
@@ -278,13 +287,29 @@ export default function MessagingPage() {
     );
   }
 
+  const scopedOrder =
+    activeOrder && activeConvOrderId != null && Number(activeOrder.orderId) === Number(activeConvOrderId)
+      ? activeOrder
+      : null;
+  const isClosed = isConversationClosed(
+    activeConv
+      ? {
+          statut: activeConv.statut,
+          closed_at: activeConv.closedAt,
+          order: { statut: scopedOrder?.statut ?? activeConv.orderStatut },
+        }
+      : null,
+    scopedOrder?.statut,
+  );
+
   // Gère l’action utilisateur SendMessage.
   const handleSendMessage = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const currentText = inputText.trim();
-    if (!currentText) return;
+    if (!currentText || !activeConvId || isClosed) return;
 
     setInputText('');
+    setEmojiOpen(false);
     const optimisticMsg: UIMessage = {
       id: `msg_${Date.now()}`,
       text: currentText,
@@ -293,19 +318,20 @@ export default function MessagingPage() {
     };
     setMessages((prev) => [...prev, optimisticMsg]);
 
-    if (activeConvId) {
-      try {
-        await chatApi.sendMessage(activeConvId, currentText);
-      } catch (err) {
-        alertApiError(err, 'chat-send');
+    try {
+      await chatApi.sendMessage(activeConvId, currentText);
+    } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticMsg.id));
+      if (apiErrorStatus(err) === 423) {
+        setConversations((prev) =>
+          prev.map((c) => (c.id === activeConvId ? { ...c, statut: 'fermee', lastMessage: isFr ? 'Conversation fermée' : 'Conversation closed' } : c)),
+        );
+      } else {
+        setInputText(currentText);
       }
+      alertApiError(err, 'chat-send');
     }
   };
-
-  const scopedOrder =
-    activeOrder && activeConvOrderId != null && Number(activeOrder.orderId) === Number(activeConvOrderId)
-      ? activeOrder
-      : null;
   const trackOrderId = activeConvOrderId ?? scopedOrder?.orderId ?? null;
   const riderName = scopedOrder?.riderName ?? activeConv?.riderName ?? (isFr ? 'Livreur TOKPa' : 'TOKPa Rider');
   const riderInitials = scopedOrder?.riderInitials ?? activeConv?.riderInitials ?? 'LK';
@@ -350,7 +376,13 @@ export default function MessagingPage() {
                 </div>
               </div>
             ) : (
-              conversations.map((c) => (
+              conversations.map((c) => {
+                const rowClosed = isConversationClosed({
+                  statut: c.statut,
+                  closed_at: c.closedAt,
+                  order: { statut: c.orderStatut },
+                });
+                return (
                 <div
                   key={c.id}
                   onClick={() => setActiveConvId(c.id)}
@@ -363,22 +395,30 @@ export default function MessagingPage() {
                     <div className="w-12 h-12 rounded-full bg-success-dark flex items-center justify-center text-white font-bold text-h3">
                       {c.riderInitials}
                     </div>
-                    <div className="absolute bottom-0 right-0 w-3 h-3 bg-success border-2 border-white rounded-full" />
+                    <div className={clsx('absolute bottom-0 right-0 w-3 h-3 border-2 border-white rounded-full', rowClosed ? 'bg-text-tertiary' : 'bg-success')} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between items-center mb-xs">
                       <h3 className="font-h3 text-h3 text-text-main truncate font-bold">{c.riderName}</h3>
                       <span className="font-micro text-micro text-text-tertiary">{c.time}</span>
                     </div>
-                    <p className="font-secondary text-secondary text-primary-dark truncate mb-sm font-medium">
+                    <p className={clsx('font-secondary text-secondary truncate mb-sm font-medium', rowClosed ? 'text-text-tertiary' : 'text-primary-dark')}>
                       {c.lastMessage}
                     </p>
-                    <span className="px-sm py-[2px] bg-primary-container text-white text-micro font-bold rounded-full inline-block">
-                      {c.orderCode}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-sm py-[2px] bg-primary-container text-white text-micro font-bold rounded-full inline-block">
+                        {c.orderCode}
+                      </span>
+                      {rowClosed && (
+                        <span className="px-sm py-[2px] bg-bg-secondary text-text-secondary border border-border-default text-micro font-semibold rounded-full inline-block">
+                          {isFr ? 'Fermée' : 'Closed'}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </aside>
@@ -400,9 +440,11 @@ export default function MessagingPage() {
               <div className="min-w-0">
                 <h2 className="truncate font-h3 text-h3 font-bold leading-none text-text-main">{riderName}</h2>
                 <div className="flex items-center gap-xs mt-1">
-                  <span className="w-2 h-2 bg-success rounded-full inline-block" />
-                  <span className="text-secondary text-success font-label text-xs font-semibold">
-                    {isFr ? 'Livreur TOKPa' : 'TOKPa Rider'}
+                  <span className={clsx('w-2 h-2 rounded-full inline-block', isClosed ? 'bg-text-tertiary' : 'bg-success')} />
+                  <span className={clsx('text-secondary font-label text-xs font-semibold', isClosed ? 'text-text-tertiary' : 'text-success')}>
+                    {isClosed
+                      ? (isFr ? 'Conversation fermée' : 'Conversation closed')
+                      : (isFr ? 'Livreur TOKPa' : 'TOKPa Rider')}
                   </span>
                 </div>
               </div>
@@ -513,8 +555,22 @@ export default function MessagingPage() {
             )}
           </div>
 
+          {activeConvId && isClosed && (
+            <div
+              role="status"
+              className="flex items-center gap-2 border-t border-border-default bg-bg-secondary px-4 py-2.5 text-xs font-medium text-text-secondary sm:px-lg"
+            >
+              <MIcon name="lock" className="text-[16px] shrink-0 text-text-tertiary" />
+              <span>
+                {isFr
+                  ? 'Cette conversation est fermée car la commande est livrée ou annulée.'
+                  : 'This conversation is closed because the order is delivered or cancelled.'}
+              </span>
+            </div>
+          )}
+
           <footer className="relative flex items-center gap-2 border-t border-border-default bg-bg-card p-3 sm:gap-md sm:px-lg">
-            {emojiOpen && (
+            {emojiOpen && !isClosed && (
               <div className="absolute bottom-full right-14 mb-2 flex items-center gap-1 rounded-xl border border-border-default bg-bg-card p-2 shadow-lg z-20">
                 {['👋', '👍', '🙏', '✅', '📍', '🚚', '📦', '😊'].map((em) => (
                   <button
@@ -534,7 +590,7 @@ export default function MessagingPage() {
             )}
             <button
               type="button"
-              disabled={!activeConvId}
+              disabled={!activeConvId || isClosed}
               aria-label={isFr ? tx("Insérer la référence de commande") : 'Insert order reference'}
               title={isFr ? tx("Insérer la référence de commande") : 'Insert order reference'}
               onClick={() => {
@@ -545,7 +601,7 @@ export default function MessagingPage() {
                   toast(isFr ? tx("Seuls les messages texte sont pris en charge.") : 'Only text messages are supported.');
                 }
               }}
-              className="text-text-tertiary hover:text-text-secondary transition-colors cursor-pointer disabled:opacity-40"
+              className="text-text-tertiary hover:text-text-secondary transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               <MIcon name="attach_file" />
             </button>
@@ -555,16 +611,20 @@ export default function MessagingPage() {
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                disabled={!activeConvId}
-                placeholder={isFr ? tx("Écrire un message...") : 'Type a message...'}
-                className="bg-transparent border-none focus:ring-0 text-body py-[10px] w-full text-sm outline-none disabled:opacity-60"
+                disabled={!activeConvId || isClosed}
+                placeholder={
+                  isClosed
+                    ? (isFr ? 'Conversation fermée — lecture seule' : 'Conversation closed — read only')
+                    : (isFr ? tx("Écrire un message...") : 'Type a message...')
+                }
+                className="bg-transparent border-none focus:ring-0 text-body py-[10px] w-full text-sm outline-none disabled:cursor-not-allowed disabled:opacity-60"
               />
               <button
                 type="button"
-                disabled={!activeConvId}
+                disabled={!activeConvId || isClosed}
                 aria-label={isFr ? tx("Ajouter un emoji") : 'Add emoji'}
                 onClick={() => setEmojiOpen((o) => !o)}
-                className="text-text-tertiary hover:text-primary-container transition-colors ml-sm cursor-pointer disabled:opacity-40"
+                className="text-text-tertiary hover:text-primary-container transition-colors ml-sm cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <MIcon name="mood" />
               </button>
@@ -572,9 +632,9 @@ export default function MessagingPage() {
             <button
               type="button"
               onClick={() => handleSendMessage()}
-              disabled={!activeConvId}
+              disabled={!activeConvId || isClosed}
               aria-label={isFr ? tx("Envoyer le message") : 'Send message'}
-              className="w-10 h-10 bg-primary-container text-white rounded-full flex items-center justify-center shadow-lg hover:bg-primary-hover active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+              className="w-10 h-10 bg-primary-container text-white rounded-full flex items-center justify-center shadow-lg hover:bg-primary-hover active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               <MIcon name="send" style={{ fontVariationSettings: "'FILL' 1" }} />
             </button>

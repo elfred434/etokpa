@@ -18,6 +18,8 @@ export interface LivreurOrder {
   montant_total: number;
   frais_livraison: number;
   statut: string;
+  accepted?: boolean;
+  accepted_at?: string | null;
   description_lieu?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
@@ -27,8 +29,27 @@ export interface LivreurOrder {
 
 // Helper unwrapOrder : réalise le traitement métier associé.
 export const unwrapOrder = (r: any): LivreurOrder => {
-  const order = (r?.data && typeof r.data === 'object' && 'id' in r.data ? r.data : r) as LivreurOrder;
-  return { ...order, id: Number(order?.id) };
+  const raw = r?.order && typeof r.order === 'object' ? r.order : r;
+  const order = (raw?.data && typeof raw.data === 'object' && 'id' in raw.data ? raw.data : raw) as LivreurOrder;
+  const hasAcceptanceMeta =
+    typeof r?.accepted === 'boolean' ||
+    typeof order?.accepted === 'boolean' ||
+    r?.accepted_at != null ||
+    order?.accepted_at != null;
+  const accepted_at = order?.accepted_at ?? r?.accepted_at ?? null;
+  const accepted =
+    typeof order?.accepted === 'boolean'
+      ? order.accepted
+      : typeof r?.accepted === 'boolean'
+        ? r.accepted
+        : accepted_at != null;
+
+  return {
+    ...order,
+    id: Number(order?.id),
+    statut: order?.statut ?? r?.statut_commande,
+    ...(hasAcceptanceMeta ? { accepted, accepted_at } : {}),
+  };
 };
 
 // Helper tokRef : réalise le traitement métier associé.

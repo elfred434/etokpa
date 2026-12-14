@@ -4,7 +4,7 @@ import { useSearch } from '@tanstack/react-router';
 import LivreurLayout from '../../../components/layout/livreur/LivreurLayout';
 import MIcon from '../../../components/shared/MIcon';
 import { SkeletonBlock } from '../../../components/shared/Skeleton';
-import { type ConversationItem } from '../../../services/api/chat';
+import { isConversationClosed, type ConversationItem } from '../../../services/api/chat';
 import { livreurApi } from '../../../services/api/livreur';
 import { useGlobalRefreshTick } from '../../../hooks/useRefresh';
 import { subscribeRealtimeRefresh } from '../../../hooks/useRealtimeNotifications';
@@ -162,6 +162,7 @@ export default function LivreurMessagingPage() {
   }, [activeConversationId, userId]);
 
   const activeConversation = conversations.find((conversation) => Number(conversation.id) === activeConversationId) ?? null;
+  const activeClosed = isConversationClosed(activeConversation);
   const requestedConversationMissing = Boolean(
     commandeRecherche &&
     !loadingConversations &&
@@ -172,7 +173,7 @@ export default function LivreurMessagingPage() {
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const content = input.trim();
-    if (!content || !activeConversationId || !userId || sending) return;
+    if (!content || !activeConversationId || !userId || sending || activeClosed) return;
 
     const temporaryId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const optimistic: UiMessage = {
@@ -195,6 +196,14 @@ export default function LivreurMessagingPage() {
         : message));
     } catch (error) {
       setMessages((previous) => previous.filter((message) => message.id !== temporaryId));
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status === 423) {
+        setConversations((previous) => previous.map((conversation) => (
+          Number(conversation.id) === activeConversationId
+            ? { ...conversation, statut: 'fermee' }
+            : conversation
+        )));
+      }
       setProblem(formatApiError(extractApiError(error)));
     } finally {
       setSending(false);
@@ -257,7 +266,9 @@ export default function LivreurMessagingPage() {
                 <div className="p-4 text-sm text-text-secondary">
                   {tr('Aucune conversation assignée pour le moment.', 'No assigned conversations yet.')}
                 </div>
-              ) : conversations.map((conversation) => (
+              ) : conversations.map((conversation) => {
+                const rowClosed = isConversationClosed(conversation);
+                return (
                 <button
                   type="button"
                   key={conversation.id}
@@ -269,12 +280,20 @@ export default function LivreurMessagingPage() {
                     <MIcon name="person" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold">{tr('Client', 'Customer')} #{conversation.client_id}</span>
+                    <span className="flex items-center gap-2">
+                      <span className="truncate font-semibold">{tr('Client', 'Customer')} #{conversation.client_id}</span>
+                      {rowClosed && (
+                        <span className="rounded-full border border-border-default bg-bg-secondary px-2 py-0.5 text-[10px] font-semibold text-text-secondary">
+                          {tr('Fermée', 'Closed')}
+                        </span>
+                      )}
+                    </span>
                     <span className="block text-xs text-text-secondary">#TOK-{conversation.order_id}</span>
                   </span>
                   <MIcon name="chevron_right" className="text-text-tertiary" />
                 </button>
-              ))}
+                );
+              })}
             </div>
           </aside>
 
@@ -295,7 +314,10 @@ export default function LivreurMessagingPage() {
                   </span>
                   <div className="min-w-0">
                     <h2 className="truncate font-h3 text-h3 font-bold">{tr('Client', 'Customer')} #{activeConversation.client_id}</h2>
-                    <p className="text-xs text-text-secondary">{tr('Commande', 'Order')} #TOK-{activeConversation.order_id}</p>
+                    <p className="text-xs text-text-secondary">
+                      {tr('Commande', 'Order')} #TOK-{activeConversation.order_id}
+                      {activeClosed ? ` · ${tr('Conversation fermée', 'Conversation closed')}` : ''}
+                    </p>
                   </div>
                 </header>
 
@@ -327,19 +349,39 @@ export default function LivreurMessagingPage() {
                   })}
                 </div>
 
+                {activeClosed && (
+                  <div
+                    role="status"
+                    className="flex items-center gap-2 border-t border-border-default bg-bg-secondary px-4 py-2.5 text-xs font-medium text-text-secondary sm:px-5"
+                  >
+                    <MIcon name="lock" className="shrink-0 text-[16px] text-text-tertiary" />
+                    <span>
+                      {tr(
+                        'Cette conversation est fermée car la commande est livrée ou annulée.',
+                        'This conversation is closed because the order is delivered or cancelled.',
+                      )}
+                    </span>
+                  </div>
+                )}
+
                 <form onSubmit={sendMessage} className="flex items-center gap-2 border-t border-border-default bg-bg-card p-3 sm:px-5">
                   <input
                     aria-label={tr('Écrire un message', 'Write a message')}
                     value={input}
                     onChange={(event) => setInput(event.target.value)}
                     maxLength={1000}
-                    placeholder={tx('Écrire un message...')}
-                    className="min-w-0 flex-1 rounded-full border border-border-default bg-bg-app px-4 py-2.5 text-sm outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container disabled:opacity-60"
+                    disabled={activeClosed}
+                    placeholder={
+                      activeClosed
+                        ? tr('Conversation fermée — lecture seule', 'Conversation closed — read only')
+                        : tx('Écrire un message...')
+                    }
+                    className="min-w-0 flex-1 rounded-full border border-border-default bg-bg-app px-4 py-2.5 text-sm outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container disabled:cursor-not-allowed disabled:opacity-60"
                   />
                   <button
                     type="submit"
                     aria-label={tr('Envoyer', 'Send')}
-                    disabled={!input.trim() || sending}
+                    disabled={!input.trim() || sending || activeClosed}
                     className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-container text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <MIcon name="send" />

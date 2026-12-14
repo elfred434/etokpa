@@ -104,4 +104,39 @@ describe('livreur messaging page', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.queryByText(/n’est pas encore ouvert côté serveur/)).toBeNull();
   });
+
+  it('locks the rider messaging composer when the order is delivered or conversation is closed', async () => {
+    get.mockImplementation((url: string) => {
+      if (url === '/livreur/conversations') {
+        return Promise.resolve({
+          data: {
+            data: [
+              {
+                id: 6,
+                order_id: 12,
+                client_id: 7,
+                livreur_id: 41,
+                statut: 'fermee',
+                closed_at: '2026-12-13T10:00:00Z',
+                order: { id: 12, statut: 'livre' },
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({
+        data: { data: { data: [{ id: 9, conversation_id: 6, sender_id: 7, contenu: 'Merci !', created_at: '2026-12-13T09:58:00.000Z' }] } },
+      });
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('Merci !')).toBeTruthy();
+    const banner = await screen.findByRole('status');
+    expect(banner.textContent).toContain('livrée ou annulée');
+    const textbox = screen.getByRole('textbox', { name: 'Écrire un message' }) as HTMLInputElement;
+    expect(textbox.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Envoyer' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+  });
 });

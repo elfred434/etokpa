@@ -34,16 +34,20 @@ vi.mock('../src/hooks/useRefresh', () => ({
 vi.mock('../src/services/realtime/echo', () => ({
   windowEcho: () => null,
 }));
-vi.mock('../src/services/api', () => ({
-  chatApi: {
-    getConversations: (...a: unknown[]) => mocks.getConversations(...a),
-    getMessages: (...a: unknown[]) => mocks.getMessages(...a),
-    sendMessage: (...a: unknown[]) => mocks.sendMessage(...a),
-  },
-  ordersApi: {
-    getOrder: (...a: unknown[]) => mocks.getOrder(...a),
-  },
-}));
+vi.mock('../src/services/api', async () => {
+  const actual = await vi.importActual<typeof import('../src/services/api/chat')>('../src/services/api/chat');
+  return {
+    isConversationClosed: actual.isConversationClosed,
+    chatApi: {
+      getConversations: (...a: unknown[]) => mocks.getConversations(...a),
+      getMessages: (...a: unknown[]) => mocks.getMessages(...a),
+      sendMessage: (...a: unknown[]) => mocks.sendMessage(...a),
+    },
+    ordersApi: {
+      getOrder: (...a: unknown[]) => mocks.getOrder(...a),
+    },
+  };
+});
 
 import MessagingPage from '../src/pages/client/messagerie/MessagingPage';
 
@@ -183,5 +187,53 @@ describe('client targeted messaging (?commande=<id>)', () => {
     });
     expect(await screen.findByText('Discussion 23')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Suivre' }).getAttribute('href')).toBe('/commandes/suivi?order=23');
+  });
+
+  it('locks messaging in read-only mode when the order is delivered or conversation is closed', async () => {
+    mocks.search = { commande: 12 };
+    mocks.getConversations.mockResolvedValue({
+      data: [
+        {
+          id: 88,
+          order_id: 12,
+          client_id: 7,
+          livreur_id: 42,
+          statut: 'fermee',
+          closed_at: '2026-12-13T10:00:00Z',
+          order: { id: 12, statut: 'livre' },
+          updated_at: '2026-12-13T10:00:00Z',
+        },
+      ],
+    });
+    mocks.getOrder.mockResolvedValue({
+      data: {
+        id: 12,
+        montant_total: 3200,
+        statut: 'livre',
+        livreur: { nom_complet: 'Koffi Cible', telephone: '01020304' },
+        items: [{ id: 1 }],
+      },
+    });
+    mocks.getMessages.mockResolvedValue({
+      data: {
+        data: [
+          { id: 1, conversation_id: 88, sender_id: 42, contenu: 'Colis livré !', created_at: '2026-12-13T09:59:00Z' },
+        ],
+      },
+    });
+
+    render(
+      <LanguageProvider>
+        <MessagingPage />
+      </LanguageProvider>,
+    );
+
+    expect(await screen.findByText('Colis livré !')).toBeTruthy();
+    const banner = await screen.findByRole('status');
+    expect(banner.textContent).toContain('livrée ou annulée');
+    const input = screen.getByPlaceholderText('Conversation fermée — lecture seule') as HTMLInputElement;
+    expect(input.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Envoyer le message' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
 });

@@ -44,6 +44,22 @@ describe('livreur API readers', () => {
   it('unwraps the delivery list', async () => {
     vi.mocked(livreurApi.getDeliveries).mockResolvedValue({ data: [{ data: { id: 2, statut: 'en_livraison' } }] });
     await expect(fetchDeliveries()).resolves.toEqual([expect.objectContaining({ id: 2 })]);
+
+    vi.mocked(livreurApi.getDeliveries).mockResolvedValue({
+      success: true,
+      data: [
+        {
+          accepted: true,
+          accepted_at: '2026-12-13T10:00:00Z',
+          statut_commande: 'en_preparation',
+          livreur_id: 5,
+          order: { id: 9, statut: 'en_preparation', montant_total: 4200, frais_livraison: 500 },
+        },
+      ],
+    });
+    await expect(fetchDeliveries()).resolves.toEqual([
+      expect.objectContaining({ id: 9, statut: 'en_preparation', accepted: true, accepted_at: '2026-12-13T10:00:00Z' }),
+    ]);
   });
 
   it('stops history at the last page and flags a cap', async () => {

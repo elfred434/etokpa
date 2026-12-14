@@ -99,6 +99,8 @@ function defaultStatusMessage(status: number): string {
       return tr('Cette action entre en conflit avec l’état actuel.', 'This action conflicts with the current state.');
     case 419:
       return tr('Session expirée. Rechargez la page et réessayez.', 'Session expired. Reload the page and try again.');
+    case 423:
+      return tr('Cette conversation est fermée car la commande est livrée ou annulée.', 'This conversation is closed because the order is delivered or cancelled.');
     case 429:
       return tr('Trop de tentatives. Patientez quelques instants.', 'Too many attempts. Please wait a moment.');
     default:
