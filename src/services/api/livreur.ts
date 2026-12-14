@@ -13,13 +13,27 @@ export const livreurApi = {
   // Appelle PATCH /livreur/deliveries/${orderId}/accept via le client API.
   acceptDelivery: async (orderId: number) => {
     const response = await apiClient.patch(`/livreur/deliveries/${orderId}/accept`);
-    return response.data as { message?: string; data?: { id?: number; statut?: string; livreur_id?: number | null } };
+    return response.data as {
+      message?: string;
+      accepted?: boolean;
+      accepted_at?: string | null;
+      statut?: string;
+      statut_commande?: string;
+      livreur_id?: number | null;
+      data?: { id?: number; statut?: string; livreur_id?: number | null; accepted_at?: string | null };
+    };
   },
 
   // Appelle PATCH /livreur/deliveries/${orderId}/refuse via le client API.
   refuseDelivery: async (orderId: number) => {
     const response = await apiClient.patch(`/livreur/deliveries/${orderId}/refuse`);
-    return response.data as { message?: string };
+    return response.data as {
+      message?: string;
+      accepted?: boolean;
+      accepted_at?: string | null;
+      statut?: string;
+      livreur_id?: number | null;
+    };
   },
 
   // Appelle POST /livreur/position via le client API.

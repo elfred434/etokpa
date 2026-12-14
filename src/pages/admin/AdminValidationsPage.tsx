@@ -470,33 +470,43 @@ export default function AdminValidationsPage() {
                   })()}
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={!selEnAttente || busy}
-                onClick={() => decider(selected, 'accepte')}
-                className="w-full py-3 bg-success hover:bg-success-dark text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-success/20 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <MIcon name="check_circle" className="text-[18px]" />
-                Accepter ce prix
-              </button>
-              <button
-                type="button"
-                disabled={!selEnAttente || busy}
-                className="w-full py-3 bg-bg-card border-2 border-primary text-primary hover:bg-primary-tint rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                onClick={() => ouvrirContreProposition(selected)}
-              >
-                <MIcon name="edit" className="text-[18px]" />
-                {tx("Contre-proposer")}
-              </button>
-              <button
-                type="button"
-                disabled={!selEnAttente || busy}
-                onClick={() => refuserEtNotifier(selected)}
-                className="w-full py-3 bg-error-light text-error-dark border border-error-dark/20 hover:bg-error-dark hover:text-white rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <MIcon name="cancel" className="text-[18px]" />
-                Refuser et notifier
-              </button>
+              {selEnAttente ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => decider(selected, 'accepte')}
+                    className="w-full py-3 bg-success hover:bg-success-dark text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-success/20 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <MIcon name="check_circle" className="text-[18px]" />
+                    Accepter ce prix
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="w-full py-3 bg-bg-card border-2 border-primary text-primary hover:bg-primary-tint rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                    onClick={() => ouvrirContreProposition(selected)}
+                  >
+                    <MIcon name="edit" className="text-[18px]" />
+                    {tx("Contre-proposer")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => refuserEtNotifier(selected)}
+                    className="w-full py-3 bg-error-light text-error-dark border border-error-dark/20 hover:bg-error-dark hover:text-white rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <MIcon name="cancel" className="text-[18px]" />
+                    Refuser et notifier
+                  </button>
+                </>
+              ) : (
+                <div className="rounded-xl border border-gray-200 bg-bg-secondary px-3 py-3 text-center">
+                  <span className={`text-sm font-bold ${extractCounterOfferPrice(selected.admin_response) ? 'text-primary' : (STATUT[selected.statut]?.cls ?? '')}`}>
+                    {extractCounterOfferPrice(selected.admin_response) ? tx('Contre-proposition envoyée') : tx(STATUT[selected.statut]?.label ?? selected.statut)}
+                  </span>
+                </div>
+              )}
             </div>
           </aside>
         )}

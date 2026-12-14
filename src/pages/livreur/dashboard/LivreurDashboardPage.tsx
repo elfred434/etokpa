@@ -20,6 +20,7 @@ import {
   destination,
   fetchDeliveries,
   fetchLivreurProfile,
+  isDeliveryAccepted,
   statutLabel,
   tokRef,
   unwrapOrder,
@@ -201,15 +202,19 @@ export default function LivreurDashboardPage() {
                     {tx("Chat")}
                   </Link>
                 </div>
-                <div className="mt-3">
-                  <LivreurDecisionButtons
-                    orderId={active.id}
-                    accept={!active.accepted}
-                    layout="stack"
-                    onAccepted={() => navigate({ to: '/livreur/course', search: { commande: active.id } })}
-                    onRefused={() => drop(active.id)}
-                  />
-                </div>
+                {!isDeliveryAccepted(active) && (
+                  <div className="mt-3">
+                    <LivreurDecisionButtons
+                      orderId={active.id}
+                      accepted={Boolean(active.accepted)}
+                      decisionStatut={active.decisionStatut}
+                      orderStatus={active.statut}
+                      layout="stack"
+                      onAccepted={() => navigate({ to: '/livreur/course', search: { commande: active.id } })}
+                      onRefused={() => drop(active.id)}
+                    />
+                  </div>
+                )}
               </div>
             ) : (
               <div className="rounded-lg border border-border-default bg-bg-card p-lg text-center text-secondary text-text-secondary shadow-sm">
@@ -246,7 +251,7 @@ export default function LivreurDashboardPage() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h4 className="font-h3 text-h3">{o.landmark?.nom ?? tx("Point de repère non renseigné")}</h4>
-                        {o.accepted && (
+                        {isDeliveryAccepted(o) && (
                           <span className="rounded-full bg-success-light px-2 py-0.5 text-[11px] font-bold text-success-dark">
                             {tx("Acceptée")}
                           </span>
@@ -261,12 +266,24 @@ export default function LivreurDashboardPage() {
                     <div className="mr-sm text-right">
                       <p className="font-price text-lg text-on-surface">{fmtFcfa(o.montant_total)}</p>
                     </div>
-                    <LivreurDecisionButtons
-                      orderId={o.id}
-                      accept={!o.accepted}
-                      onAccepted={() => navigate({ to: '/livreur/course', search: { commande: o.id } })}
-                      onRefused={() => drop(o.id)}
-                    />
+                    {isDeliveryAccepted(o) ? (
+                      <Link
+                        to="/livreur/course"
+                        search={{ commande: o.id }}
+                        className="rounded-lg bg-primary px-md py-sm text-xs font-bold text-white transition-colors hover:bg-primary-hover"
+                      >
+                        {tx("Ouvrir la course")}
+                      </Link>
+                    ) : (
+                      <LivreurDecisionButtons
+                        orderId={o.id}
+                        accepted={Boolean(o.accepted)}
+                        decisionStatut={o.decisionStatut}
+                        orderStatus={o.statut}
+                        onAccepted={() => navigate({ to: '/livreur/course', search: { commande: o.id } })}
+                        onRefused={() => drop(o.id)}
+                      />
+                    )}
                   </div>
                 </div>
               ))}

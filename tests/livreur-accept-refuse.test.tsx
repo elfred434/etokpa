@@ -159,4 +159,42 @@ describe('course livreur : acceptation et refus via le frontend', () => {
     expect(screen.queryByText('COURSE 33')).toBeNull();
     expect(screen.getByText(/#TOK-33/)).toBeTruthy();
   });
+
+  it('masque Accepter et Refuser dès que la course a le statut acceptée', async () => {
+    get.mockImplementation((url: string) => {
+      if (url.includes('/livreur/deliveries')) {
+        return Promise.resolve({
+          data: {
+            success: true,
+            data: [
+              {
+                accepted: true,
+                accepted_at: '2026-12-13T10:00:00Z',
+                statut: 'acceptee',
+                statut_commande: 'en_preparation',
+                livreur_id: 5,
+                order: order(35, 'en_preparation'),
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/livreur/history')) {
+        return Promise.resolve({ data: { success: true, data: [], meta: { total: 0, last_page: 1 } } });
+      }
+      if (url.includes('/dashboard')) {
+        return Promise.resolve({ data: { commandes: 1, en_cours: 1, ca: 4520 } });
+      }
+      if (url.includes('/profile')) {
+        return Promise.resolve({ data: { success: true, data: { nom_complet: 'Livreur Test', zone: 'Akpakpa', disponible: true } } });
+      }
+      return Promise.resolve({ data: { success: true, data: [] } });
+    });
+
+    renderDashboard();
+    expect(await screen.findByText(/#TOK-35/)).toBeTruthy();
+    expect(screen.getByText('Acceptée')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Accepter' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Refuser la course/ })).toBeNull();
+  });
 });

@@ -20,6 +20,7 @@ export interface LivreurOrder {
   statut: string;
   accepted?: boolean;
   accepted_at?: string | null;
+  decisionStatut?: string | null;
   description_lieu?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
@@ -30,26 +31,46 @@ export interface LivreurOrder {
 // Helper unwrapOrder : réalise le traitement métier associé.
 export const unwrapOrder = (r: any): LivreurOrder => {
   const raw = r?.order && typeof r.order === 'object' ? r.order : r;
-  const order = (raw?.data && typeof raw.data === 'object' && 'id' in raw.data ? raw.data : raw) as LivreurOrder;
+  const order = (raw?.data && typeof raw.data === 'object' && 'id' in raw.data ? raw.data : raw) as LivreurOrder & {
+    statut?: string;
+    statut_commande?: string;
+  };
+  const wrapperStatut =
+    typeof r?.statut === 'string' && (r.statut === 'acceptee' || r.statut === 'refusee' || Boolean(r?.order))
+      ? r.statut
+      : null;
   const hasAcceptanceMeta =
     typeof r?.accepted === 'boolean' ||
     typeof order?.accepted === 'boolean' ||
     r?.accepted_at != null ||
-    order?.accepted_at != null;
+    order?.accepted_at != null ||
+    wrapperStatut != null;
   const accepted_at = order?.accepted_at ?? r?.accepted_at ?? null;
   const accepted =
     typeof order?.accepted === 'boolean'
       ? order.accepted
       : typeof r?.accepted === 'boolean'
         ? r.accepted
-        : accepted_at != null;
+        : wrapperStatut === 'acceptee' || accepted_at != null;
+  const decisionStatut = wrapperStatut ?? (accepted ? 'acceptee' : null);
 
   return {
     ...order,
     id: Number(order?.id),
-    statut: order?.statut ?? r?.statut_commande,
-    ...(hasAcceptanceMeta ? { accepted, accepted_at } : {}),
+    statut: order?.statut ?? r?.statut_commande ?? (r?.order ? undefined : r?.statut),
+    ...(hasAcceptanceMeta ? { accepted, accepted_at, decisionStatut } : {}),
   };
+};
+
+export const isDeliveryAccepted = (o?: Pick<LivreurOrder, 'accepted' | 'accepted_at' | 'decisionStatut' | 'statut'> | null): boolean => {
+  if (!o) return false;
+  return Boolean(
+    o.accepted ||
+      o.accepted_at != null ||
+      o.decisionStatut === 'acceptee' ||
+      o.statut === 'en_livraison' ||
+      o.statut === 'livre',
+  );
 };
 
 // Helper tokRef : réalise le traitement métier associé.

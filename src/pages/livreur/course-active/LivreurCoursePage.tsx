@@ -14,7 +14,7 @@ import { livreurApi } from '../../../services/api';
 import { fmtFcfa } from '../../../services/api/unwrap';
 import { alertApiError } from '../../../utils/apiError';
 import { currentUserName } from '../../../routes/authGuard';
-import { dateHeure, destination, fetchDeliveries, statutLabel, tokRef, type LivreurOrder } from '../livreurData';
+import { dateHeure, destination, fetchDeliveries, isDeliveryAccepted, statutLabel, tokRef, type LivreurOrder } from '../livreurData';
 import { useLanguage } from '../../../context/LanguageContext';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
 import { tr, tx } from '../../../i18n/tx';
@@ -342,20 +342,37 @@ export default function LivreurCoursePage() {
           </div>
 
           <div className="space-y-md bg-bg-card p-lg shadow-[0_-4px_20px_rgba(0,0,0,0.03)]">
-            {order.accepted && (
+            {isDeliveryAccepted(order) ? (
               <div className="flex items-center justify-center gap-1.5 rounded-lg bg-success-light px-3 py-2 text-xs font-bold text-success-dark">
                 <MIcon name="check_circle" className="text-[16px]" />
                 <span>{tx("Course acceptée")}</span>
               </div>
+            ) : (
+              <LivreurDecisionButtons
+                orderId={order.id}
+                accepted={Boolean(order.accepted)}
+                decisionStatut={order.decisionStatut}
+                orderStatus={order.statut}
+                layout="stack"
+                disabled={busy}
+                onAccepted={(r) => {
+                  setDeliveries((prev) =>
+                    (prev ?? []).map((item) =>
+                      item.id === order.id
+                        ? {
+                            ...item,
+                            accepted: r?.accepted ?? true,
+                            accepted_at: r?.accepted_at ?? new Date().toISOString(),
+                            decisionStatut: r?.statut ?? 'acceptee',
+                          }
+                        : item,
+                    ),
+                  );
+                  setReloadKey((k) => k + 1);
+                }}
+                onRefused={() => navigate({ to: '/livreur' })}
+              />
             )}
-            <LivreurDecisionButtons
-              orderId={order.id}
-              accept={!order.accepted}
-              layout="stack"
-              disabled={busy}
-              onAccepted={() => setReloadKey((k) => k + 1)}
-              onRefused={() => navigate({ to: '/livreur' })}
-            />
             {order.statut === 'en_livraison' ? (
               <button
                 type="button"

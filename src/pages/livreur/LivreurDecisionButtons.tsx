@@ -14,17 +14,23 @@ import { tokRef } from './livreurData';
 
 type Props = {
   orderId: number;
+  accepted?: boolean;
+  decisionStatut?: string | null;
+  orderStatus?: string | null;
   accept?: boolean;
   refuse?: boolean;
   disabled?: boolean;
   layout?: 'row' | 'stack';
-  onAccepted?: () => void;
+  onAccepted?: (response?: Awaited<ReturnType<typeof livreurApi.acceptDelivery>>) => void;
   onRefused?: () => void;
 };
 
 // Composant React LivreurDecisionButtons : prépare l’état et affiche son interface.
 export default function LivreurDecisionButtons({
   orderId,
+  accepted = false,
+  decisionStatut = null,
+  orderStatus = null,
   accept = true,
   refuse = true,
   disabled = false,
@@ -35,6 +41,17 @@ export default function LivreurDecisionButtons({
   const [busy, setBusy] = useState<'accept' | 'refuse' | null>(null);
   const [ask, setAsk] = useState(false);
   const locked = disabled || busy != null;
+  const alreadyDecided =
+    accepted ||
+    decisionStatut === 'acceptee' ||
+    decisionStatut === 'refusee' ||
+    orderStatus === 'en_livraison' ||
+    orderStatus === 'livre' ||
+    orderStatus === 'annule';
+
+  if (alreadyDecided) {
+    return null;
+  }
 
   // Helper doAccept : réalise le traitement métier associé.
   const doAccept = async () => {
@@ -44,7 +61,7 @@ export default function LivreurDecisionButtons({
     try {
       const r = await livreurApi.acceptDelivery(id);
       toast.success(r?.message || tx('Course acceptée.'));
-      onAccepted?.();
+      onAccepted?.(r);
     } catch (e) {
       alertApiError(e, 'livreur-accept');
     } finally {
