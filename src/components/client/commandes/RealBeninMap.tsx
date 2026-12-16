@@ -67,12 +67,20 @@ function MapZoneController({
 
   useEffect(() => {
     map.setMaxBounds?.(zoneBounds);
-    map.fitBounds(zoneBounds, { padding: [24, 24], maxZoom: 15, animate: true });
+    map.fitBounds(zoneBounds, { padding: [24, 24], maxZoom: 15, animate: false });
   }, [zoneBounds, recenterSignal, map]);
 
   useEffect(() => {
-    map.setView(center, Math.max(13, Math.min(16, map.getZoom())), { animate: true });
+    map.setView(center, Math.max(13, Math.min(16, map.getZoom())), { animate: false });
   }, [center, map]);
+
+  useEffect(() => () => {
+    try {
+      map.stop();
+    } catch {
+      /* ignore unmount race */
+    }
+  }, [map]);
 
   return null;
 }

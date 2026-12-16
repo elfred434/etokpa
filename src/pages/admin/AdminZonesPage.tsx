@@ -493,6 +493,7 @@ export default function AdminZonesPage() {
     const map = L.map(mapElRef.current, {
       zoomControl: false,
       attributionControl: false,
+      zoomAnimation: false,
       minZoom: 11,
       maxZoom: 17,
       maxBounds: boundsFromPoints([DANTOKPA_COORDS], 0.06),
@@ -509,7 +510,13 @@ export default function AdminZonesPage() {
     vecRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     return () => {
-      map.remove();
+      try {
+        map.stop();
+        map.off();
+        map.remove();
+      } catch {
+        /* ignore unmount race */
+      }
       mapRef.current = null;
       tileRef.current = null;
       vecRef.current = null;
@@ -522,6 +529,7 @@ export default function AdminZonesPage() {
     const map = mapRef.current;
     if (!map) return;
     const timer = window.setTimeout(() => {
+      if (!mapRef.current || !map.getContainer()?.isConnected) return;
       map.invalidateSize();
       if (!jeu || selId == null) return;
       const zone = zones.find((item: any) => item.id === selId);
@@ -533,8 +541,8 @@ export default function AdminZonesPage() {
         const lng = Number(lm.longitude);
         if (Number.isFinite(lat) && Number.isFinite(lng)) pts.push([lat, lng]);
       }
-      if (pts.length >= 2) map.fitBounds(L.latLngBounds(pts), { padding: [80, 80], maxZoom: 16, animate: true });
-      else if (pts.length === 1) map.setView(pts[0], 15, { animate: true });
+      if (pts.length >= 2) map.fitBounds(L.latLngBounds(pts), { padding: [80, 80], maxZoom: 16, animate: false });
+      else if (pts.length === 1) map.setView(pts[0], 15, { animate: false });
     }, 80);
     return () => window.clearTimeout(timer);
   }, [jeu, selId, zones, landmarks]);
@@ -655,12 +663,12 @@ export default function AdminZonesPage() {
         map.setMaxBounds(zoneScope);
         map.setMinZoom(12);
       }
-      if (cadrage.length >= 2) map.fitBounds(L.latLngBounds(cadrage), { padding: [50, 50], maxZoom: 16, animate: true });
-      else if (cadrage.length === 1) map.setView(cadrage[0], 15, { animate: true });
+      if (cadrage.length >= 2) map.fitBounds(L.latLngBounds(cadrage), { padding: [50, 50], maxZoom: 16, animate: false });
+      else if (cadrage.length === 1) map.setView(cadrage[0], 15, { animate: false });
       else {
         map.setMaxBounds(boundsFromPoints([DANTOKPA_COORDS], 0.06));
         map.setMinZoom(11);
-        map.setView(DANTOKPA_COORDS, 13, { animate: true });
+        map.setView(DANTOKPA_COORDS, 13, { animate: false });
       }
     } else {
       const all: L.LatLngExpression[] = [];
@@ -673,11 +681,11 @@ export default function AdminZonesPage() {
       if (all.length >= 2) {
         map.setMaxBounds(boundsFromPoints(all as [number, number][], 0.025));
         map.setMinZoom(10);
-        map.fitBounds(L.latLngBounds(all), { padding: [40, 40], maxZoom: 14, animate: true });
+        map.fitBounds(L.latLngBounds(all), { padding: [40, 40], maxZoom: 14, animate: false });
       } else {
         map.setMaxBounds(BENIN_BOUNDS);
         map.setMinZoom(11);
-        map.setView(DANTOKPA_COORDS, 13, { animate: true });
+        map.setView(DANTOKPA_COORDS, 13, { animate: false });
       }
     }
   }, [zones, landmarks, selId, sombre]);
