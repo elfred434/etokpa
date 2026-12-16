@@ -604,7 +604,6 @@ export const DE: Record<string, string> = {
   "Diminuer": "Verringern",
   "Augmenter": "Erhöhen",
   "Proposer votre budget": "Ihr Budget vorschlagen",
-  "Négociation F-10": "Verhandlung F-10",
   "Prix référence": "Referenzpreis",
   "Offre en attente": "Angebot ausstehend",
   "Offre acceptée !": "Angebot angenommen!",
