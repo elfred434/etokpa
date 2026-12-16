@@ -1,5 +1,5 @@
 // Catalogue client filtrable par catégorie, recherche texte et tri.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -19,6 +19,7 @@ import { absImageUrl } from '../../../utils/imageUrl';
 import { categoryKind, type CategoryKind } from '../../../utils/categoryKind';
 import { alertApiError } from '../../../utils/apiError';
 import { mapApiCategory } from '../../../utils/catalogMap';
+import { getPaginationItems } from '../../../utils/pagination';
 import { useLanguage } from '../../../context/LanguageContext';
 import { tr, tx } from '../../../i18n/tx';
 import { useFavorites } from '../../../services/favorites/favoritesStore';
@@ -48,6 +49,7 @@ interface CatalogProduct {
   id: string;
   nom: string;
   meta: string;
+  searchKey: string;
   quantite: string;
   prix: number;
   prixLabel: string;
@@ -64,7 +66,55 @@ interface CatalogProduct {
   image?: string | null;
 }
 
-const PER_PAGE = 9;
+const DEFAULT_PER_PAGE = 12;
+const PAGE_SIZE_OPTIONS = [12, 24, 48] as const;
+const API_PAGE_SIZE = 100;
+const MAX_CATALOG_PAGES = 200;
+const PAGE_BATCH_SIZE = 4;
+
+const mapApiProduct = (p: ApiProduct): CatalogProduct => {
+  const mappedCat = mapApiCategory(p.categorie);
+  const meta = p.description ?? '';
+  return {
+    id: String(p.id),
+    nom: p.nom,
+    meta,
+    searchKey: normalizeSearch(`${p.nom} ${meta}`),
+    quantite:
+      p.disponible === false
+        ? tx("Rupture")
+        : p.stock != null
+          ? (Number(p.stock) > 0 ? `${p.stock} en stock` : tx("Rupture"))
+          : '',
+    prix: Number(p.prix ?? 0),
+    prixLabel: `${p.prix} F`,
+    prixMinimum: Number(p.prix_minimum ?? 0),
+    stock:
+      p.disponible === false
+        ? 'none'
+        : p.stock == null
+          ? 'available'
+          : Number(p.stock) <= 0
+            ? 'none'
+            : Number(p.stock) <= 5
+              ? 'low'
+              : 'available',
+    icon:
+      mappedCat === 'fish'
+        ? 'set_meal'
+        : mappedCat === 'grain'
+          ? 'nutrition'
+          : mappedCat === 'spice'
+            ? 'restaurant'
+            : mappedCat === 'pack'
+              ? 'package_2'
+              : 'eco',
+    cat: mappedCat,
+    catRawId: p.categorie?.id,
+    catNom: p.categorie?.nom,
+    image: absImageUrl(p.image_url ?? p.img_url),
+  };
+};
 
 // Composant de la page Catalog : gère le chargement des données et le rendu.
 export default function CatalogPage() {
@@ -77,6 +127,8 @@ export default function CatalogPage() {
 
   const [productsList, setProductsList] = useState<CatalogProduct[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadedProgress, setLoadedProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [productsError, setProductsError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const tick = useGlobalRefreshTick();
@@ -90,8 +142,11 @@ export default function CatalogPage() {
   const [dispoOnly, setDispoOnly] = useState(true);
   const [sort, setSort] = useState('pop');
   const [view, setView] = useState<'grid' | 'list'>('grid');
+  const [perPage, setPerPage] = useState<number>(DEFAULT_PER_PAGE);
   const [page, setPage] = useState(1);
+  const [jumpPage, setJumpPage] = useState('');
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const catalogTopRef = useRef<HTMLDivElement | null>(null);
 
   const [apiCats, setApiCats] = useState<ApiCategory[] | null>(null);
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
@@ -127,14 +182,16 @@ export default function CatalogPage() {
           list.map((b) => {
             const inclus = b.products ?? b.produits ?? [];
             const prix = Number(b.prix_total ?? 0);
+            const meta = inclus.length
+              ? `${inclus.length} produit${inclus.length > 1 ? 's' : ''} inclus : ${inclus
+                  .map((it) => `${it.nom} ×${Number(it.pivot?.qte ?? 1)}`)
+                  .join(', ')}`
+              : (b.description ?? '');
             return {
               id: `pack-${b.id}`,
               nom: b.nom,
-              meta: inclus.length
-                ? `${inclus.length} produit${inclus.length > 1 ? 's' : ''} inclus : ${inclus
-                    .map((it) => `${it.nom} ×${Number(it.pivot?.qte ?? 1)}`)
-                    .join(', ')}`
-                : (b.description ?? ''),
+              meta,
+              searchKey: normalizeSearch(`${b.nom} ${meta}`),
               quantite: 'Pack',
               prix,
               prixLabel: `${prix} F`,
@@ -190,60 +247,84 @@ export default function CatalogPage() {
 
   const catTitle = tx(cat === 'all' ? CAT_ALL.nom : cat === 'pack' ? CAT_PACK.nom : (categories.find((c) => c.id === cat)?.nom ?? 'Catalogue'));
 
-  // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
+  // Charge progressivement l’ensemble des pages produits (> 1000 produits supportés sans plafond à 10 pages).
   useEffect(() => {
     let alive = true;
     if (!silentRefreshActive()) setProductsLoading(true);
+    setLoadingMore(false);
+    setLoadedProgress(null);
+
     (async () => {
       try {
-        const list: ApiProduct[] = [];
-        for (let p = 1; p <= 10; p++) {
-          const res = await catalogApi.getProducts({ page: p, per_page: 100, sort: 'created_at', dir: 'desc' });
-          if (!alive) return;
-          const chunk = Array.isArray(res?.data) ? res.data : [];
-          list.push(...chunk);
-          if (p >= Number(res?.meta?.last_page ?? 1)) break;
-        }
+        const firstRes = await catalogApi.getProducts({
+          page: 1,
+          per_page: API_PAGE_SIZE,
+          sort: 'created_at',
+          dir: 'desc',
+        });
         if (!alive) return;
-        const fetched: CatalogProduct[] = list.map((p: ApiProduct) => ({
-          id: String(p.id),
-          nom: p.nom,
-          meta: p.description ?? '',
-          quantite:
-            p.disponible === false
-              ? tx("Rupture")
-              : p.stock != null
-                ? (Number(p.stock) > 0 ? `${p.stock} en stock` : tx("Rupture"))
-                : '',
-          prix: Number(p.prix ?? 0),
-          prixLabel: `${p.prix} F`,
-          prixMinimum: Number(p.prix_minimum ?? 0),
-          stock:
-            p.disponible === false
-              ? 'none'
-              : p.stock == null
-                ? 'available'
-                : Number(p.stock) <= 0
-                  ? 'none'
-                  : Number(p.stock) <= 5
-                    ? 'low'
-                    : 'available',
-          icon: mapApiCategory(p.categorie) === 'fish' ? 'set_meal' : mapApiCategory(p.categorie) === 'grain' ? 'nutrition' : mapApiCategory(p.categorie) === 'spice' ? 'restaurant' : mapApiCategory(p.categorie) === 'pack' ? 'package_2' : 'eco',
-          cat: mapApiCategory(p.categorie),
-          catRawId: p.categorie?.id,
-          catNom: p.categorie?.nom,
-          image: absImageUrl(p.image_url ?? p.img_url),
-        }));
-        setProductsList(fetched);
+
+        const firstChunk: ApiProduct[] = Array.isArray(firstRes?.data) ? firstRes.data : [];
+        const acc: ApiProduct[] = [...firstChunk];
+        const reportedLast = Math.max(1, Number(firstRes?.meta?.last_page ?? firstRes?.last_page ?? 1));
+        const lastPage = Math.min(reportedLast, MAX_CATALOG_PAGES);
+        const reportedTotal = Math.max(acc.length, Number(firstRes?.meta?.total ?? firstRes?.total ?? acc.length));
+
+        setProductsList(acc.map(mapApiProduct));
         setProductsError(null);
+        setProductsLoading(false);
+
+        if (lastPage > 1) {
+          setLoadingMore(true);
+          setLoadedProgress({ loaded: acc.length, total: reportedTotal });
+
+          for (let start = 2; start <= lastPage; start += PAGE_BATCH_SIZE) {
+            const batchPages: number[] = [];
+            for (let p = start; p < start + PAGE_BATCH_SIZE && p <= lastPage; p++) {
+              batchPages.push(p);
+            }
+            const responses = await Promise.all(
+              batchPages.map((p) =>
+                catalogApi.getProducts({
+                  page: p,
+                  per_page: API_PAGE_SIZE,
+                  sort: 'created_at',
+                  dir: 'desc',
+                }),
+              ),
+            );
+            if (!alive) return;
+
+            for (const res of responses) {
+              const chunk: ApiProduct[] = Array.isArray(res?.data) ? res.data : [];
+              acc.push(...chunk);
+            }
+
+            setProductsList(acc.map(mapApiProduct));
+            setLoadedProgress({
+              loaded: acc.length,
+              total: Math.max(reportedTotal, acc.length),
+            });
+          }
+
+          if (alive) {
+            setLoadingMore(false);
+            setLoadedProgress(null);
+          }
+        }
       } catch (err) {
         if (!alive) return;
         setProductsError(alertApiError(err, 'catalog-products'));
+        setLoadingMore(false);
+        setLoadedProgress(null);
       } finally {
         if (alive) setProductsLoading(false);
       }
     })();
-    return () => { alive = false; };
+
+    return () => {
+      alive = false;
+    };
   }, [reloadKey]);
 
   // Gère l’action utilisateur PriceChange.
@@ -256,9 +337,7 @@ export default function CatalogPage() {
     let items = [...(packMode ? (apiPacks ?? []) : productsList)];
     const needle = normalizeSearch(search.trim());
     if (needle) {
-      items = items.filter(
-        (p) => normalizeSearch(p.nom).includes(needle) || normalizeSearch(p.meta).includes(needle),
-      );
+      items = items.filter((p) => p.searchKey.includes(needle));
     }
     if (cat.startsWith('c')) {
       const id = Number(cat.slice(1));
@@ -276,9 +355,27 @@ export default function CatalogPage() {
   const listError = packMode ? packsError : productsError;
   const retry = () => setReloadKey((k) => k + 1);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const currentPage = Math.min(page, totalPages);
-  const visible = filtered.slice((currentPage - 1) * PER_PAGE, currentPage * PER_PAGE);
+  const visible = useMemo(
+    () => filtered.slice((currentPage - 1) * perPage, currentPage * perPage),
+    [filtered, currentPage, perPage],
+  );
+  const paginationItems = useMemo(
+    () => getPaginationItems(currentPage, totalPages),
+    [currentPage, totalPages],
+  );
+  const rangeStart = filtered.length === 0 ? 0 : (currentPage - 1) * perPage + 1;
+  const rangeEnd = Math.min(currentPage * perPage, filtered.length);
+
+  const goToPage = (nextPage: number) => {
+    const clamped = Math.min(Math.max(1, nextPage), totalPages);
+    setPage(clamped);
+    setJumpPage('');
+    if (typeof window !== 'undefined' && typeof catalogTopRef.current?.scrollIntoView === 'function') {
+      catalogTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   // Helper resetFilters : réalise le traitement métier associé.
   const resetFilters = () => {
@@ -288,6 +385,7 @@ export default function CatalogPage() {
     setSearch('');
     setSort('pop');
     setPage(1);
+    setJumpPage('');
     if (q || catParam) navigate({ to: '/catalogue', search: {} });
   };
 
@@ -536,7 +634,7 @@ export default function CatalogPage() {
           </div>
         )}
 
-        <section className="min-w-0 flex-grow">
+        <section ref={catalogTopRef} className="min-w-0 flex-grow">
           <div className="mb-md">
             <div className="relative">
               <svg aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-3" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" strokeLinecap="round" /></svg>
@@ -555,17 +653,27 @@ export default function CatalogPage() {
           <div className="mb-md flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between md:mb-lg">
             <div>
               <h2 className="font-h1 text-h1 text-on-surface">{catTitle}</h2>
-              <p className="mt-1 text-ink-2">
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-ink-2">
                 {listLoading ? (
                   <SkeletonBlock as="span" className="inline-block h-4 w-32 align-middle" />
                 ) : listError ? (
                   ''
                 ) : (
-                  `${filtered.length} ${packMode ? tx("packs trouvés") : tx("produits trouvés")}`
+                  <>
+                    <span>
+                      {filtered.length.toLocaleString('fr-FR')}{' '}
+                      {packMode ? tx("packs trouvés") : tx("produits trouvés")}
+                    </span>
+                    {!packMode && loadingMore && loadedProgress && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary-lighter px-2 py-0.5 text-[11px] font-medium text-primary">
+                        {tx("Chargement")} {loadedProgress.loaded.toLocaleString('fr-FR')}/{loadedProgress.total.toLocaleString('fr-FR')}…
+                      </span>
+                    )}
+                  </>
                 )}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setMobileFilterOpen(true)}
@@ -574,6 +682,26 @@ export default function CatalogPage() {
                 <MIcon name="tune" className="text-[18px]" />
                 {tx("Filtres")}
               </button>
+
+              <div className="flex items-center gap-2 rounded-lg border border-line bg-bg-card px-3 py-1.5">
+                <span className="hidden text-xs text-ink-2 sm:inline">{tx("Par page :")}</span>
+                <select
+                  aria-label={tx("Produits par page")}
+                  value={perPage}
+                  onChange={(e) => {
+                    setPerPage(Number(e.target.value));
+                    setPage(1);
+                    setJumpPage('');
+                  }}
+                  className="cursor-pointer border-none bg-transparent p-0 text-xs font-semibold focus:ring-0"
+                >
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div className="flex items-center gap-2 rounded-lg border border-line bg-bg-card px-3 py-1.5">
                 <span className="hidden text-xs text-ink-2 sm:inline">{tx("Trier :")}</span>
@@ -810,41 +938,96 @@ export default function CatalogPage() {
             </div>
           )}
 
-          <div className="mt-xl flex items-center justify-center gap-2">
-            <button
-              type="button"
-              aria-label={tx("Page précédente")}
-              disabled={currentPage === 1}
-              onClick={() => setPage(currentPage - 1)}
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-transparent text-on-surface-variant transition-all hover:border-line hover:bg-bg-card disabled:opacity-40"
-            >
-              <MIcon name="chevron_left" />
-            </button>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => setPage(n)}
-                className={clsx(
-                  'flex h-10 w-10 items-center justify-center rounded-lg transition-all',
-                  n === currentPage
-                    ? 'bg-primary font-bold text-white shadow-sm'
-                    : 'border border-transparent text-on-surface-variant hover:border-line hover:bg-bg-card',
+          {!listLoading && !listError && filtered.length > 0 && (
+            <div className="mt-xl flex flex-col items-center justify-between gap-3 rounded-xl border-[0.5px] border-line bg-bg-card px-md py-3 sm:flex-row">
+              <p className="text-xs text-ink-2">
+                {tr(
+                  `Affichage ${rangeStart.toLocaleString('fr-FR')}–${rangeEnd.toLocaleString('fr-FR')} sur ${filtered.length.toLocaleString('fr-FR')} · Page ${currentPage.toLocaleString('fr-FR')} / ${totalPages.toLocaleString('fr-FR')}`,
+                  `Showing ${rangeStart.toLocaleString('en-US')}–${rangeEnd.toLocaleString('en-US')} of ${filtered.length.toLocaleString('en-US')} · Page ${currentPage.toLocaleString('en-US')} / ${totalPages.toLocaleString('en-US')}`,
                 )}
-              >
-                {n}
-              </button>
-            ))}
-            <button
-              type="button"
-              aria-label={tx("Page suivante")}
-              disabled={currentPage === totalPages}
-              onClick={() => setPage(currentPage + 1)}
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-transparent text-on-surface-variant transition-all hover:border-line hover:bg-bg-card disabled:opacity-40"
-            >
-              <MIcon name="chevron_right" />
-            </button>
-          </div>
+              </p>
+
+              <nav aria-label={tx("Pagination du catalogue")} className="flex flex-wrap items-center justify-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label={tx("Page précédente")}
+                  disabled={currentPage === 1}
+                  onClick={() => goToPage(currentPage - 1)}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-on-surface-variant transition-all hover:border-line hover:bg-page disabled:opacity-40"
+                >
+                  <MIcon name="chevron_left" />
+                </button>
+                {paginationItems.map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span
+                      key={`ellipsis-${idx}`}
+                      aria-hidden="true"
+                      className="flex h-9 min-w-[28px] items-center justify-center px-1 text-xs font-semibold text-ink-3 select-none"
+                    >
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      aria-label={tr(`Page ${item}`, `Page ${item}`)}
+                      aria-current={item === currentPage ? 'page' : undefined}
+                      onClick={() => goToPage(item)}
+                      className={clsx(
+                        'flex h-9 min-w-[36px] items-center justify-center rounded-lg px-2 text-xs transition-all',
+                        item === currentPage
+                          ? 'bg-primary font-bold text-white shadow-sm'
+                          : 'border border-transparent text-on-surface-variant hover:border-line hover:bg-page',
+                      )}
+                    >
+                      {item.toLocaleString('fr-FR')}
+                    </button>
+                  ),
+                )}
+                <button
+                  type="button"
+                  aria-label={tx("Page suivante")}
+                  disabled={currentPage === totalPages}
+                  onClick={() => goToPage(currentPage + 1)}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-on-surface-variant transition-all hover:border-line hover:bg-page disabled:opacity-40"
+                >
+                  <MIcon name="chevron_right" />
+                </button>
+              </nav>
+
+              {totalPages > 7 && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const n = Number(jumpPage);
+                    if (Number.isFinite(n) && n >= 1) goToPage(n);
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <label htmlFor="catalog-jump-page" className="text-xs text-ink-2">
+                    {tx("Aller à")}
+                  </label>
+                  <input
+                    id="catalog-jump-page"
+                    type="number"
+                    min={1}
+                    max={totalPages}
+                    value={jumpPage}
+                    onChange={(e) => setJumpPage(e.target.value)}
+                    placeholder={String(currentPage)}
+                    aria-label={tx("Aller à la page")}
+                    className="h-8 w-16 rounded-lg border border-line bg-page px-2 text-center text-xs text-on-surface outline-none focus:border-primary"
+                  />
+                  <button
+                    type="submit"
+                    className="h-8 rounded-lg border border-line bg-page px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary-lighter"
+                  >
+                    OK
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
         </section>
       </main>
 
