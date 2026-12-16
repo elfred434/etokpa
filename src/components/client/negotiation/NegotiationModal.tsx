@@ -54,7 +54,7 @@ export default function NegotiationModal({ isOpen, onClose }: NegotiationModalPr
   return (
     <DialogFrame
       icon="handshake"
-      title={isFr ? 'Mes Négociations en cours (F-10)' : 'My Active Negotiations'}
+      title={isFr ? 'Mes Négociations en cours' : 'My Active Negotiations'}
       subtitle={isFr ? 'Offres de prix proposées en direct au marché' : 'Price offers submitted directly to the market'}
       maxWidth="37.5rem"
       bodyClassName="space-y-3"

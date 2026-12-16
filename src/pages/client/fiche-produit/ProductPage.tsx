@@ -377,16 +377,11 @@ export default function ProductPage() {
               </div>
 
               <div className="flex flex-col gap-4 rounded-lg border-l-[3px] border-[#F59E0B] bg-amber-light p-4 transition-all">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <MIcon name="payments" className="text-[#F59E0B]" />
-                    <h3 className="text-sm font-semibold uppercase tracking-tight text-amber-text">
-                      {tx("Proposer votre budget")}
-                    </h3>
-                  </div>
-                  <span className="inline-block rounded-full bg-amber-light px-2.5 py-0.5 text-micro font-bold text-amber-text">
-                    {tx("Négociation F-10")}
-                  </span>
+                <div className="flex items-center gap-2">
+                  <MIcon name="payments" className="text-[#F59E0B]" />
+                  <h3 className="text-sm font-semibold uppercase tracking-tight text-amber-text">
+                    {tx("Proposer votre budget")}
+                  </h3>
                 </div>
 
                 {(!activeNeg || activeNeg.status === 'idle') && (
