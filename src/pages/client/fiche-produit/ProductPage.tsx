@@ -1,6 +1,6 @@
 // Fiche produit détaillée permettant l’ajout au panier, la commande directe et la négociation de prix.
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useRouterState } from '@tanstack/react-router';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
 import ClientNavbar from '../../../components/layout/client/ClientNavbar';
@@ -18,6 +18,7 @@ import { catalogApi, negotiationApi, type ApiProduct } from '../../../services/a
 import { mapApiProduct } from '../../../utils/productMap';
 import { alertApiError, apiErrorStatus, extractApiError, formatApiError } from '../../../utils/apiError';
 import { absImageUrl } from '../../../utils/imageUrl';
+import { resolveCatalogBackSearch, type DetailReturnSearch } from '../../../utils/catalogReturn';
 import {
   extractCounterOfferPrice,
   formatNegotiationRemaining,
@@ -38,6 +39,10 @@ export default function ProductPage() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { productId } = useParams({ from: '/produit/$productId' });
+  const detailSearch = useRouterState({
+    select: (s) => (s.location.search ?? {}) as DetailReturnSearch,
+  });
+  const backSearch = resolveCatalogBackSearch(detailSearch, productId);
   const { isFavorite, toggleFavorite } = useFavorites();
 
   const [apiProduct, setApiProduct] = useState<ApiProduct | null>(null);
@@ -258,6 +263,7 @@ export default function ProductPage() {
               action={
                 <Link
                   to="/catalogue"
+                  search={backSearch}
                   className="px-lg py-3 bg-primary-container text-white rounded-lg font-bold"
                 >
                   Retour au catalogue
@@ -280,16 +286,27 @@ export default function ProductPage() {
       <ClientNavbar />
       <div className="flex flex-1 justify-center px-3 pb-[80px] pt-[64px] sm:px-6 md:px-12 md:pb-8 md:pt-[72px] lg:px-20 xl:px-40">
         <div className="flex w-full max-w-[1200px] flex-1 flex-col">
-          <div className="flex flex-wrap gap-2 py-3 md:px-10">
-            <Link to="/" className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">
-              {tx("Accueil")}
-            </Link>
-            <span className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">/</span>
-            <Link to="/catalogue" className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">
-              {categoryNom}
-            </Link>
-            <span className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">/</span>
-            <span className="text-xs font-medium leading-normal text-on-surface sm:text-sm">{product.nom}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 py-3 md:px-10">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/catalogue"
+                search={backSearch}
+                aria-label={tx("Retour au catalogue")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-bg-card px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary-lighter"
+              >
+                <MIcon name="arrow_back" className="text-[16px]" />
+                <span>{tx("Retour au catalogue")}</span>
+              </Link>
+              <Link to="/" className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">
+                {tx("Accueil")}
+              </Link>
+              <span className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">/</span>
+              <Link to="/catalogue" search={backSearch} className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">
+                {categoryNom}
+              </Link>
+              <span className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">/</span>
+              <span className="text-xs font-medium leading-normal text-on-surface sm:text-sm">{product.nom}</span>
+            </div>
           </div>
 
           <main className="grid grid-cols-1 gap-6 rounded-xl bg-bg-card p-4 pb-8 shadow-sm md:gap-8 md:px-10 md:pb-12 lg:grid-cols-2">

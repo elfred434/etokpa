@@ -1,6 +1,6 @@
 // Fiche détaillée d’un pack avec liste des produits inclus et ajout au panier.
 import { useEffect, useState } from 'react';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useParams, useRouterState } from '@tanstack/react-router';
 import toast from 'react-hot-toast';
 import ClientNavbar from '../../../components/layout/client/ClientNavbar';
 import ClientBottomNav from '../../../components/layout/client/ClientBottomNav';
@@ -15,6 +15,7 @@ import type { Product } from '../../../types/models';
 import { catalogApi, type ApiBundle, type ApiProduct } from '../../../services/api';
 import { mapApiProduct } from '../../../utils/productMap';
 import { absImageUrl } from '../../../utils/imageUrl';
+import { resolveCatalogBackSearch, type DetailReturnSearch } from '../../../utils/catalogReturn';
 import { alertApiError, apiErrorStatus } from '../../../utils/apiError';
 import { useLanguage } from '../../../context/LanguageContext';
 import { tx } from '../../../i18n/tx';
@@ -54,6 +55,13 @@ export default function PackPage() {
   useLanguage();
   const dispatch = useAppDispatch();
   const { packId } = useParams({ from: '/pack/$packId' });
+  const detailSearch = useRouterState({
+    select: (s) => (s.location.search ?? {}) as DetailReturnSearch,
+  });
+  const backSearch = resolveCatalogBackSearch(
+    { fromCat: 'pack', ...detailSearch },
+    `pack-${packId}`,
+  );
 
   const [pack, setPack] = useState<ApiBundle | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -136,7 +144,7 @@ export default function PackPage() {
               action={
                 <Link
                   to="/catalogue"
-                  search={{ cat: 'pack' }}
+                  search={backSearch}
                   className="px-lg py-3 bg-primary-container text-white rounded-lg font-bold"
                 >
                   {tx("Retour aux packs")}
@@ -194,12 +202,21 @@ export default function PackPage() {
       <ClientNavbar />
       <div className="flex flex-1 justify-center px-3 pb-[80px] pt-[64px] sm:px-6 md:px-12 md:pb-8 md:pt-[72px] lg:px-20 xl:px-40">
         <div className="flex w-full max-w-[1200px] flex-1 flex-col">
-          <div className="flex flex-wrap gap-2 py-3 md:px-10">
+          <div className="flex flex-wrap items-center gap-2 py-3 md:px-10">
+            <Link
+              to="/catalogue"
+              search={backSearch}
+              aria-label={tx("Retour au catalogue")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-bg-card px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary-lighter"
+            >
+              <MIcon name="arrow_back" className="text-[16px]" />
+              <span>{tx("Retour au catalogue")}</span>
+            </Link>
             <Link to="/" className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">
               {tx("Accueil")}
             </Link>
             <span className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">/</span>
-            <Link to="/catalogue" search={{ cat: 'pack' }} className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">
+            <Link to="/catalogue" search={backSearch} className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">
               {tx("Packs & Bundles")}
             </Link>
             <span className="text-xs font-medium leading-normal text-warm-ink sm:text-sm">/</span>

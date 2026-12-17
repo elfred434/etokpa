@@ -114,17 +114,71 @@ const resetPasswordRoute = createRoute({
   }),
 });
 const notificationsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/notifications', component: NotificationsPage });
+const catalogReturnSearch = (search: Record<string, unknown>): {
+  fromQ?: string;
+  fromCat?: string;
+  fromPage?: number;
+  fromPerPage?: number;
+  fromSort?: string;
+} => {
+  const pageNum = Number(search.fromPage);
+  const perPageNum = Number(search.fromPerPage);
+  return {
+    fromQ: typeof search.fromQ === 'string' && search.fromQ !== '' ? search.fromQ : undefined,
+    fromCat: typeof search.fromCat === 'string' && search.fromCat !== '' ? search.fromCat : undefined,
+    fromPage: Number.isInteger(pageNum) && pageNum > 1 ? pageNum : undefined,
+    fromPerPage: perPageNum === 24 || perPageNum === 48 ? perPageNum : undefined,
+    fromSort:
+      search.fromSort === 'asc' || search.fromSort === 'desc' || search.fromSort === 'new'
+        ? search.fromSort
+        : undefined,
+  };
+};
+
 const catalogueRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/catalogue',
   component: CatalogPage,
-  validateSearch: (search: Record<string, unknown>): { q?: string; cat?: string } => ({
-    q: typeof search.q === 'string' ? search.q : undefined,
-    cat: typeof search.cat === 'string' ? search.cat : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>): {
+    q?: string;
+    cat?: string;
+    page?: number;
+    perPage?: number;
+    sort?: string;
+    focus?: string;
+  } => {
+    const pageNum = Number(search.page);
+    const perPageNum = Number(search.perPage);
+    return {
+      q: typeof search.q === 'string' && search.q !== '' ? search.q : undefined,
+      cat: typeof search.cat === 'string' && search.cat !== '' ? search.cat : undefined,
+      page: Number.isInteger(pageNum) && pageNum > 1 ? pageNum : undefined,
+      perPage: perPageNum === 24 || perPageNum === 48 ? perPageNum : undefined,
+      sort:
+        search.sort === 'asc' || search.sort === 'desc' || search.sort === 'new'
+          ? search.sort
+          : undefined,
+      focus:
+        typeof search.focus === 'string' && search.focus !== ''
+          ? search.focus
+          : typeof search.focus === 'number'
+            ? String(search.focus)
+            : undefined,
+    };
+  },
 });
-const produitRoute = createRoute({ getParentRoute: () => rootRoute, path: '/produit/$productId', component: ProductPage });
-const packRoute = createRoute({ getParentRoute: () => rootRoute, path: '/pack/$packId', component: PackPage });
+const produitRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/produit/$productId',
+  component: ProductPage,
+  validateSearch: catalogReturnSearch,
+});
+const packRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/pack/$packId',
+  component: PackPage,
+  validateSearch: catalogReturnSearch,
+});
 const mesPacksRoute = createRoute({ getParentRoute: () => rootRoute, path: '/mes-packs', component: MesPacksPage });
 const panierRoute = createRoute({ getParentRoute: () => rootRoute, path: '/panier', component: CartPage });
 const confirmationRoute = createRoute({

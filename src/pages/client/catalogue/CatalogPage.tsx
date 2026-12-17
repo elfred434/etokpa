@@ -20,6 +20,13 @@ import { categoryKind, type CategoryKind } from '../../../utils/categoryKind';
 import { alertApiError } from '../../../utils/apiError';
 import { mapApiCategory } from '../../../utils/catalogMap';
 import { getPaginationItems } from '../../../utils/pagination';
+import {
+  buildCatalogSearch,
+  buildDetailReturnSearch,
+  clearCatalogReturn,
+  readCatalogReturn,
+  saveCatalogReturn,
+} from '../../../utils/catalogReturn';
 import { useLanguage } from '../../../context/LanguageContext';
 import { tr, tx } from '../../../i18n/tx';
 import { useFavorites } from '../../../services/favorites/favoritesStore';
@@ -122,8 +129,30 @@ export default function CatalogPage() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { isFavorite, toggleFavorite } = useFavorites();
-  const q = useRouterState({ select: (s) => (s.location.search as { q?: string }).q ?? '' });
-  const catParam = useRouterState({ select: (s) => (s.location.search as { cat?: string }).cat ?? '' });
+  const routeSearch = useRouterState({
+    select: (s) =>
+      (s.location.search ?? {}) as {
+        q?: string;
+        cat?: string;
+        page?: number | string;
+        perPage?: number | string;
+        sort?: string;
+        focus?: number | string;
+      },
+  });
+  const q = typeof routeSearch.q === 'string' ? routeSearch.q : '';
+  const catParam = typeof routeSearch.cat === 'string' ? routeSearch.cat : '';
+  const pageParamRaw = Number(routeSearch.page);
+  const pageParam = Number.isInteger(pageParamRaw) && pageParamRaw > 1 ? pageParamRaw : 1;
+  const perPageParamRaw = Number(routeSearch.perPage);
+  const perPageParam =
+    perPageParamRaw === 24 || perPageParamRaw === 48 ? perPageParamRaw : DEFAULT_PER_PAGE;
+  const sortParam =
+    routeSearch.sort === 'asc' || routeSearch.sort === 'desc' || routeSearch.sort === 'new'
+      ? routeSearch.sort
+      : 'pop';
+  const focusParam =
+    routeSearch.focus != null && String(routeSearch.focus) !== '' ? String(routeSearch.focus) : '';
 
   const [productsList, setProductsList] = useState<CatalogProduct[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
@@ -140,13 +169,59 @@ export default function CatalogPage() {
   const [cat, setCat] = useState<CatFilter>(() => parseCat(catParam));
   const [maxPrice, setMaxPrice] = useState<number | null>(null);
   const [dispoOnly, setDispoOnly] = useState(true);
-  const [sort, setSort] = useState('pop');
+  const [sort, setSort] = useState(sortParam);
   const [view, setView] = useState<'grid' | 'list'>('grid');
-  const [perPage, setPerPage] = useState<number>(DEFAULT_PER_PAGE);
-  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState<number>(perPageParam);
+  const [page, setPage] = useState(pageParam);
   const [jumpPage, setJumpPage] = useState('');
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const catalogTopRef = useRef<HTMLDivElement | null>(null);
+
+  const [pendingFocusId, setPendingFocusId] = useState<string | null>(() => {
+    if (focusParam) return focusParam;
+    const saved = readCatalogReturn();
+    if (saved?.focusId && (saved.page ?? 1) === pageParam) {
+      return saved.focusId;
+    }
+    return null;
+  });
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+
+  // Synchronise les états locaux quand l'URL change (navigation retour/avant navigateur ou liens).
+  useEffect(() => {
+    setSearch(q);
+    setCat(parseCat(catParam));
+    setPage(pageParam);
+    setPerPage(perPageParam);
+    setSort(sortParam);
+    if (focusParam) {
+      setPendingFocusId(focusParam);
+    } else {
+      const saved = readCatalogReturn();
+      if (saved?.focusId && (saved.page ?? 1) === pageParam) {
+        setPendingFocusId(saved.focusId);
+      }
+    }
+  }, [q, catParam, pageParam, perPageParam, sortParam, focusParam]);
+
+  const syncCatalogUrl = (overrides: {
+    q?: string;
+    cat?: CatFilter;
+    page?: number;
+    perPage?: number;
+    sort?: string;
+    focusId?: string;
+  }) => {
+    const nextSearch = buildCatalogSearch({
+      q: overrides.q ?? search,
+      cat: overrides.cat ?? cat,
+      page: overrides.page ?? page,
+      perPage: overrides.perPage ?? perPage,
+      sort: overrides.sort ?? sort,
+      focusId: overrides.focusId,
+    });
+    navigate({ to: '/catalogue', search: nextSearch, replace: true });
+  };
 
   const [apiCats, setApiCats] = useState<ApiCategory[] | null>(null);
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
@@ -372,10 +447,47 @@ export default function CatalogPage() {
     const clamped = Math.min(Math.max(1, nextPage), totalPages);
     setPage(clamped);
     setJumpPage('');
+    setPendingFocusId(null);
+    clearCatalogReturn();
+    syncCatalogUrl({ page: clamped });
     if (typeof window !== 'undefined' && typeof catalogTopRef.current?.scrollIntoView === 'function') {
       catalogTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
+
+  // Si on revient sur un produit ciblé (focus) sans page explicite, se placer sur sa page puis scroller vers la carte.
+  useEffect(() => {
+    if (!pendingFocusId || listLoading || filtered.length === 0) return;
+
+    const targetIndex = filtered.findIndex((item) => item.id === pendingFocusId);
+    if (targetIndex < 0) return;
+
+    const targetPage = Math.floor(targetIndex / perPage) + 1;
+    if (pageParam === 1 && !routeSearch.page && targetPage !== currentPage) {
+      setPage(targetPage);
+      return;
+    }
+
+    const isOnTargetPage = visible.some((item) => item.id === pendingFocusId);
+    if (!isOnTargetPage) return;
+
+    const raf = window.requestAnimationFrame(() => {
+      const card = document.querySelector<HTMLElement>(`[data-catalog-product-id="${pendingFocusId}"]`);
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      setHighlightedId(pendingFocusId);
+      setPendingFocusId(null);
+      clearCatalogReturn();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [pendingFocusId, listLoading, filtered, perPage, pageParam, routeSearch.page, currentPage, visible]);
+
+  useEffect(() => {
+    if (!highlightedId) return;
+    const timer = window.setTimeout(() => setHighlightedId(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [highlightedId]);
 
   // Helper resetFilters : réalise le traitement métier associé.
   const resetFilters = () => {
@@ -386,7 +498,11 @@ export default function CatalogPage() {
     setSort('pop');
     setPage(1);
     setJumpPage('');
-    if (q || catParam) navigate({ to: '/catalogue', search: {} });
+    setPendingFocusId(null);
+    clearCatalogReturn();
+    if (q || catParam || routeSearch.page || routeSearch.perPage || routeSearch.sort || focusParam) {
+      navigate({ to: '/catalogue', search: {}, replace: true });
+    }
   };
 
   // Enregistre ou crée les données via addToCart.
@@ -408,10 +524,34 @@ export default function CatalogPage() {
     toast.success(tr(`${p.nom} ajouté au panier`, `${p.nom} added to cart`));
   };
 
-  const openProduct = (id: string | number) =>
-    navigate({ to: '/produit/$productId', params: { productId: String(id) } });
+  const currentReturnContext = (focusId: string) => ({
+    focusId,
+    page: currentPage,
+    perPage,
+    cat,
+    q: search,
+    sort,
+  });
 
-  const openPack = (id: number) => navigate({ to: '/pack/$packId', params: { packId: String(id) } });
+  const openProduct = (id: string | number) => {
+    const ctx = currentReturnContext(String(id));
+    saveCatalogReturn(ctx);
+    navigate({
+      to: '/produit/$productId',
+      params: { productId: String(id) },
+      search: buildDetailReturnSearch(ctx),
+    });
+  };
+
+  const openPack = (id: number) => {
+    const ctx = currentReturnContext(`pack-${id}`);
+    saveCatalogReturn(ctx);
+    navigate({
+      to: '/pack/$packId',
+      params: { packId: String(id) },
+      search: buildDetailReturnSearch(ctx),
+    });
+  };
 
   // Helper openItem : réalise le traitement métier associé.
   const openItem = (p: CatalogProduct) => {
@@ -452,6 +592,7 @@ export default function CatalogPage() {
         onSearch={(v) => {
           setSearch(v);
           setPage(1);
+          syncCatalogUrl({ q: v, page: 1 });
         }}
       />
 
@@ -467,6 +608,7 @@ export default function CatalogPage() {
                   onClick={() => {
                     setCat(c.id);
                     setPage(1);
+                    syncCatalogUrl({ cat: c.id, page: 1 });
                   }}
                   className={clsx(
                     'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-all',
@@ -562,6 +704,7 @@ export default function CatalogPage() {
                         onClick={() => {
                           setCat(c.id);
                           setPage(1);
+                          syncCatalogUrl({ cat: c.id, page: 1 });
                         }}
                         className={clsx(
                           'flex items-center gap-2 rounded-lg p-2 text-left text-xs transition-all',
@@ -642,8 +785,10 @@ export default function CatalogPage() {
                 type="search"
                 value={search}
                 onChange={(e) => {
-                  setSearch(e.target.value);
+                  const val = e.target.value;
+                  setSearch(val);
                   setPage(1);
+                  syncCatalogUrl({ q: val, page: 1 });
                 }}
                 placeholder={tx("Rechercher un produit (nom ou description)…")}
                 className="w-full rounded-[10px] border-0.5 border-line bg-card py-3 pl-10 pr-4 text-label placeholder:text-ink-3 focus:outline-none focus:ring-2 focus:ring-primary/20"
@@ -689,9 +834,11 @@ export default function CatalogPage() {
                   aria-label={tx("Produits par page")}
                   value={perPage}
                   onChange={(e) => {
-                    setPerPage(Number(e.target.value));
+                    const nextPerPage = Number(e.target.value);
+                    setPerPage(nextPerPage);
                     setPage(1);
                     setJumpPage('');
+                    syncCatalogUrl({ perPage: nextPerPage, page: 1 });
                   }}
                   className="cursor-pointer border-none bg-transparent p-0 text-xs font-semibold focus:ring-0"
                 >
@@ -708,7 +855,10 @@ export default function CatalogPage() {
                 <select
                   value={sort}
                   onChange={(e) => {
-                    setSort(e.target.value);
+                    const nextSort = e.target.value;
+                    setSort(nextSort);
+                    setPage(1);
+                    syncCatalogUrl({ sort: nextSort, page: 1 });
                   }}
                   className="cursor-pointer border-none bg-transparent p-0 text-xs font-semibold focus:ring-0"
                 >
@@ -778,8 +928,15 @@ export default function CatalogPage() {
               {visible.map((p) => (
                 <div
                   key={p.id}
+                  data-catalog-product-id={p.id}
+                  style={{ scrollMarginTop: '76px' }}
                   onClick={() => openItem(p)}
-                  className="group cursor-pointer overflow-hidden rounded-xl border-[0.5px] border-line bg-bg-card transition-all hover:shadow-md"
+                  className={clsx(
+                    'group cursor-pointer overflow-hidden rounded-xl border-[0.5px] bg-bg-card transition-all hover:shadow-md',
+                    highlightedId === p.id
+                      ? 'border-primary ring-2 ring-primary shadow-lg'
+                      : 'border-line',
+                  )}
                 >
                   <div className="relative flex h-[110px] items-center justify-center bg-gradient-to-br from-primary-lighter to-primary-light">
                     <ImageWithFallback
@@ -847,8 +1004,15 @@ export default function CatalogPage() {
               {visible.map((p) => (
                 <div
                   key={p.id}
+                  data-catalog-product-id={p.id}
+                  style={{ scrollMarginTop: '76px' }}
                   onClick={() => openItem(p)}
-                  className="group flex cursor-pointer flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-md rounded-xl border-[0.5px] border-line bg-bg-card p-3 sm:p-md transition-all hover:shadow-md"
+                  className={clsx(
+                    'group flex cursor-pointer flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-md rounded-xl border-[0.5px] bg-bg-card p-3 sm:p-md transition-all hover:shadow-md',
+                    highlightedId === p.id
+                      ? 'border-primary ring-2 ring-primary shadow-lg'
+                      : 'border-line',
+                  )}
                 >
                   <div className="flex items-center gap-3 w-full sm:w-auto">
                     <div className="relative flex h-[70px] w-[90px] sm:h-[80px] sm:w-[110px] shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary-lighter to-primary-light">
