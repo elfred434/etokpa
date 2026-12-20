@@ -1,5 +1,5 @@
 // Tableau de bord du manager présentant l’activité et les commandes récentes de sa zone.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import ManagerLayout from '../../components/layout/manager/ManagerLayout';
 import MIcon from '../../components/shared/MIcon';
@@ -13,6 +13,7 @@ import { formatManagerZoneLabel } from '../../utils/managerAssignment';
 import { useLanguage } from '../../context/LanguageContext';
 import { tx } from '../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -45,27 +46,35 @@ export default function ManagerDashboardPage() {
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setLoading(true);
-    setErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setLoading(true);
+      setErr(null);
+    }
     Promise.all([managerApi.getStats('jour'), managerApi.getOrders({ page: 1 })])
       .then(([s, o]) => {
         if (!alive) return;
         setStats(unwrap(s));
         setCommandes(listOf(unwrap(o)).map(orderOf));
+        setErr(null);
       })
       .catch((e) => {
-        if (!alive) return;
+        if (!alive || isBackground) return;
         setErr(formatApiError(extractApiError(e)));
       })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [refreshTick]);
+  }, [refreshTick, refreshIsBackground]);
 
   const kpis = [
     {

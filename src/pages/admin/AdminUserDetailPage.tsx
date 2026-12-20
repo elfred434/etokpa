@@ -1,5 +1,5 @@
 // Fiche détaillée d’un utilisateur avec édition de profil, statut et rôle.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearch } from '@tanstack/react-router';
 import AdminLayout from '../../components/layout/admin/AdminLayout';
 import { KeyValueGridSkeleton } from '../../components/shared/Skeleton';
@@ -9,6 +9,7 @@ import { extractApiError, formatApiError } from '../../utils/apiError';
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -21,12 +22,19 @@ export default function AdminUserDetailPage() {
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setLoading(true);
-    setErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setLoading(true);
+      setErr(null);
+    }
     (async () => {
       try {
         let found: any = null;
@@ -40,11 +48,12 @@ export default function AdminUserDetailPage() {
         if (!alive) return;
         if (found) {
           setUser(found);
-        } else {
+          setErr(null);
+        } else if (!isBackground) {
           setErr(tr(`Utilisateur #${id} introuvable.`, `User #${id} not found.`));
         }
       } catch (e) {
-        if (alive) setErr(formatApiError(extractApiError(e)));
+        if (alive && !isBackground) setErr(formatApiError(extractApiError(e)));
       } finally {
         if (alive) setLoading(false);
       }
@@ -52,7 +61,7 @@ export default function AdminUserDetailPage() {
     return () => {
       alive = false;
     };
-  }, [id, refreshTick]);
+  }, [id, refreshTick, refreshIsBackground]);
 
   // Retourne le rendu JSX du composant.
   return (

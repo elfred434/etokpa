@@ -1,5 +1,5 @@
 // Statistiques opérationnelles de la zone (volumes, revenus, délais) selon la période.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ManagerLayout from '../../components/layout/manager/ManagerLayout';
 import MIcon from '../../components/shared/MIcon';
 import LoadingState from '../../components/shared/LoadingState';
@@ -11,6 +11,7 @@ import { tx } from '../../i18n/tx';
 import { currentUserZone, isAdminRole } from '../../routes/authGuard';
 import { formatManagerZoneLabel } from '../../utils/managerAssignment';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -28,21 +29,34 @@ export default function ManagerStatsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setLoading(true);
-    setErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setLoading(true);
+      setErr(null);
+    }
     managerApi
       .getStats(periode)
-      .then((r) => alive && setStats(unwrap(r)))
-      .catch((e) => alive && setErr(formatApiError(extractApiError(e))))
+      .then((r) => {
+        if (!alive) return;
+        setStats(unwrap(r));
+        setErr(null);
+      })
+      .catch((e) => {
+        if (alive && !isBackground) setErr(formatApiError(extractApiError(e)));
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [periode, refreshTick]);
+  }, [periode, refreshTick, refreshIsBackground]);
 
   const kpis = [
     { icon: 'trending_up', label: "Volume d'Affaires", value: stats?.ca ?? '—', currency: true },

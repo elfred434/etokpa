@@ -1,5 +1,5 @@
 // Historique complet des livraisons effectuées par le livreur.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import LivreurLayout from '../../../components/layout/livreur/LivreurLayout';
 import MIcon from '../../../components/shared/MIcon';
@@ -12,6 +12,7 @@ import { articlesCount, dateHeure, fetchAllHistory, fetchZoneNames, statutLabel,
 import { useLanguage } from '../../../context/LanguageContext';
 import { tr, tx } from '../../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import { orderLineName } from '../../../utils/orderLine';
 
 const PER_PAGE = 10;
@@ -45,26 +46,36 @@ export default function LivreurHistoryPage() {
   const [selected, setSelected] = useState<LivreurOrder | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setData(null);
-    setErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setData(null);
+      setErr(null);
+    }
     fetchAllHistory()
       .then((d) => {
         if (!alive) return;
         setData(d);
+        setErr(null);
         setSelected((prev) => prev ? d.orders.find((o) => o.id === prev.id) ?? prev : null);
       })
-      .catch((e) => alive && setErr(alertApiError(e, 'livreur-load')));
+      .catch((e) => {
+        if (alive && !isBackground) setErr(alertApiError(e, 'livreur-load'));
+      });
     fetchZoneNames()
       .then((z) => alive && setZones(z))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [reloadKey, refreshTick]);
+  }, [reloadKey, refreshTick, refreshIsBackground]);
 
   const weekStart = useMemo(startOfWeek, []);
   const monthStart = useMemo(startOfMonth, []);

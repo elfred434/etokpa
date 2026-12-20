@@ -1,5 +1,5 @@
 // Liste, filtrage, création et gestion des utilisateurs et rôles.
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearch } from '@tanstack/react-router';
 import toast from 'react-hot-toast';
 import { adminApi, authApi } from '../../services/api';
@@ -16,6 +16,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { currentUserId, currentUserZone, rememberUserZone } from '../../routes/authGuard';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -86,12 +87,19 @@ export default function AdminUsersPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [zones, setZones] = useState<{ id: number; nom: string }[]>([]);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setLoading(true);
-    setErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setLoading(true);
+      setErr(null);
+    }
     (async () => {
       const acc: any[] = [];
       for (let page = 1; page <= MAX_PAGES; page++) {
@@ -105,13 +113,16 @@ export default function AdminUsersPage() {
         if (!alive) return;
         setUsers(r.acc);
         setCapped(r.capped);
+        setErr(null);
       })
-      .catch((e) => alive && setErr(alertApiError(e, 'admin-users')))
+      .catch((e) => {
+        if (alive && !isBackground) setErr(alertApiError(e, 'admin-users'));
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [reloadKey, refreshTick]);
+  }, [reloadKey, refreshTick, refreshIsBackground]);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {

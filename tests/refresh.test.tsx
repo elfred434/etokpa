@@ -209,7 +209,7 @@ describe('RefreshButton', () => {
 });
 
 describe('useAutoRefresh — processus silencieux', () => {
-  it('rafraîchit toutes les 30 s quand l’onglet est visible', async () => {
+  it('rafraîchit toutes les 60 s quand l’onglet est visible et inactif', async () => {
     vi.useFakeTimers();
     const appels: string[] = [];
     const off = onGlobalRefresh((o) => {
@@ -223,12 +223,12 @@ describe('useAutoRefresh — processus silencieux', () => {
     render(createElement(Hote));
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(60_000);
     });
     expect(appels).toEqual(['auto']);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(60_000);
     });
     expect(appels).toEqual(['auto', 'auto']);
     await laisserTerminer();

@@ -1,5 +1,5 @@
 // Tableau de bord administrateur : indicateurs globaux, revenus par période et activité récente.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import toast from 'react-hot-toast';
 import AdminLayout from '../../components/layout/admin/AdminLayout';
@@ -13,6 +13,7 @@ import { tr, tx } from '../../i18n/tx';
 import { lookupProductName } from '../../utils/lookupProductName';
 import { orderLineGivenName, orderLineName, orderLineProductId } from '../../utils/orderLine';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 import { buildReceiptData } from '../../services/receipts/receiptData';
 import { downloadReceiptPdf } from '../../services/receipts/receiptPdf';
 import { localeRecu, receiptLabels } from '../../services/receipts/receiptLabels';
@@ -60,6 +61,8 @@ export default function AdminDashboardPage() {
   const [supportOpen, setSupportOpen] = useState(false);
   const { rows: commandes, err, loading } = useLiveRows(() => adminApi.getOrders({ page: 1 }));
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevChartTickRef = useRef(refreshTick);
   const [dash, setDash] = useState<any>(null);
   // Helper SC : retourne les classes CSS du badge selon le statut de commande.
   const SC = (s: string) => (s || '').includes('attente') ? 'bg-amber-light text-amber-text'
@@ -120,11 +123,14 @@ export default function AdminDashboardPage() {
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) {
+    const isTick = prevChartTickRef.current !== refreshTick;
+    prevChartTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
       setPeriodOrders(null);
       setCapped(false);
+      setChartErr(null);
     }
-    setChartErr(null);
     let reachedPageCap = false;
     (async () => {
       const acc: any[] = [];
@@ -142,12 +148,15 @@ export default function AdminDashboardPage() {
         if (!alive) return;
         setPeriodOrders(acc.filter((o) => o?.created_at && new Date(o.created_at) >= since));
         setCapped(reachedPageCap);
+        setChartErr(null);
       })
-      .catch((e) => alive && setChartErr(formatApiError(extractApiError(e))));
+      .catch((e) => {
+        if (alive && !isBackground) setChartErr(formatApiError(extractApiError(e)));
+      });
     return () => {
       alive = false;
     };
-  }, [since, refreshTick]);
+  }, [since, refreshTick, refreshIsBackground]);
   const series = useMemo(() => {
     if (!periodOrders) return null;
     const totals = new Map<string, number>();

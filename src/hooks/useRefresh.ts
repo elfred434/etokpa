@@ -12,7 +12,8 @@ import {
   type RefreshState,
 } from '../services/refresh/refreshBus';
 
-export const AUTO_REFRESH_MS = 30_000;
+export const AUTO_REFRESH_MS = 60_000;
+export const USER_IDLE_MS = 15_000;
 const RESUME_AFTER_MS = 8_000;
 
 const AUTH_ROUTE_PREFIXES = [
@@ -36,6 +37,24 @@ function isNavigatorOnline(): boolean {
   return navigator.onLine !== false;
 }
 
+// Vérifie si l’utilisateur est en train de saisir dans un champ ou a un modal/tiroir ouvert.
+function isEditingOrInDialog(): boolean {
+  if (typeof document === 'undefined') return false;
+  const active = document.activeElement as HTMLElement | null;
+  if (active) {
+    const tag = active.tagName;
+    if (tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable) return true;
+    if (tag === 'INPUT') {
+      const inputType = ((active as HTMLInputElement).type || 'text').toLowerCase();
+      if (inputType !== 'button' && inputType !== 'submit' && inputType !== 'reset') return true;
+    }
+  }
+  if (typeof document.querySelector === 'function') {
+    if (document.querySelector('[role="dialog"], [aria-modal="true"], dialog[open]')) return true;
+  }
+  return false;
+}
+
 export interface GlobalRefreshSignal {
   tick: number;
   origin: RefreshOrigin | null;
@@ -48,12 +67,20 @@ export function useAutoRefresh(intervalMs: number = AUTO_REFRESH_MS, enabled = t
   useEffect(() => {
     if (!enabled) return;
     let hiddenAt: number | null = null;
+    let lastActivityAt = 0;
+
+    const markActivity = () => {
+      lastActivityAt = Date.now();
+    };
 
     const canAutoRun = () =>
       document.visibilityState === 'visible' && isNavigatorOnline() && !isAuthRoute();
 
+    const isUserBusy = () =>
+      isEditingOrInDialog() || (lastActivityAt > 0 && Date.now() - lastActivityAt < USER_IDLE_MS);
+
     const tick = () => {
-      if (canAutoRun()) void requestRefresh('auto');
+      if (canAutoRun() && !isUserBusy()) void requestRefresh('auto');
     };
 
     const intervalId = window.setInterval(tick, intervalMs);
@@ -65,22 +92,31 @@ export function useAutoRefresh(intervalMs: number = AUTO_REFRESH_MS, enabled = t
       }
       const absence = hiddenAt ? Date.now() - hiddenAt : 0;
       hiddenAt = null;
-      if (absence >= RESUME_AFTER_MS && canAutoRun()) void requestRefresh('auto');
+      if (absence >= RESUME_AFTER_MS && canAutoRun() && !isEditingOrInDialog()) {
+        void requestRefresh('auto');
+      }
     };
 
     const onPageShow = (ev: PageTransitionEvent) => {
-      if (ev.persisted && canAutoRun()) void requestRefresh('auto');
+      if (ev.persisted && canAutoRun() && !isEditingOrInDialog()) void requestRefresh('auto');
     };
 
     const onOnline = () => {
-      if (!isAuthRoute()) void requestRefresh('network');
+      if (!isAuthRoute() && !isEditingOrInDialog()) void requestRefresh('network');
     };
 
+    const activityEvents = ['keydown', 'pointerdown', 'mousedown', 'touchstart', 'input', 'scroll', 'wheel'] as const;
+    activityEvents.forEach((evt) => {
+      window.addEventListener(evt, markActivity, { passive: true, capture: true });
+    });
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('online', onOnline);
     return () => {
       window.clearInterval(intervalId);
+      activityEvents.forEach((evt) => {
+        window.removeEventListener(evt, markActivity, { capture: true });
+      });
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('online', onOnline);

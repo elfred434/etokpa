@@ -187,18 +187,18 @@ describe('Défaillances corrigées — useAutoRefresh & temps réel', () => {
     render(createElement(Hote));
 
     try {
-      // Hors ligne : aucun appel après 30 s
+      // Hors ligne : aucun appel après 60 s
       Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
       expect(appels).toEqual([]);
 
-      // En ligne mais sur /connexion : aucun appel après 30 s
+      // En ligne mais sur /connexion : aucun appel après 60 s
       Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
       window.history.replaceState({}, '', '/connexion');
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
       expect(appels).toEqual([]);
 
@@ -209,6 +209,62 @@ describe('Défaillances corrigées — useAutoRefresh & temps réel', () => {
         Object.defineProperty(ev, 'persisted', { value: true });
         window.dispatchEvent(ev);
         await vi.advanceTimersByTimeAsync(800);
+      });
+      expect(appels).toEqual(['auto']);
+    } finally {
+      off();
+    }
+  });
+
+  it('suspend l’auto-refresh quand l’utilisateur interagit, saisit dans un champ ou a un modal ouvert', async () => {
+    vi.useFakeTimers();
+    const appels: string[] = [];
+    const off = onGlobalRefresh((o) => {
+      appels.push(o);
+    });
+
+    function Hote() {
+      useAutoRefresh();
+      return createElement(
+        'div',
+        null,
+        createElement('input', { 'data-testid': 'champ', type: 'text' }),
+        createElement('div', { 'data-testid': 'modal-wrap' }),
+      );
+    }
+    render(createElement(Hote));
+
+    try {
+      // 1. Interaction récente à t=50s (< 15s avant le tick de 60s) => tick ignoré
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50_000);
+        window.dispatchEvent(new Event('pointerdown'));
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(appels).toEqual([]);
+
+      // 2. Champ texte focalisé à t=120s => tick ignoré même sans événement récent
+      const champ = screen.getByTestId('champ') as HTMLInputElement;
+      champ.focus();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(appels).toEqual([]);
+      champ.blur();
+
+      // 3. Modal ouvert ([role="dialog"]) à t=180s => tick ignoré
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      document.body.appendChild(modal);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(appels).toEqual([]);
+      modal.remove();
+
+      // 4. Utilisateur inactif >= 15s, sans champ focalisé ni modal => reprise à t=240s
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
       });
       expect(appels).toEqual(['auto']);
     } finally {

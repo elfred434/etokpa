@@ -1,5 +1,5 @@
 // Fiche détaillée d’un pack avec liste des produits inclus et ajout au panier.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useRouterState } from '@tanstack/react-router';
 import toast from 'react-hot-toast';
 import ClientNavbar from '../../../components/layout/client/ClientNavbar';
@@ -20,6 +20,7 @@ import { alertApiError, apiErrorStatus } from '../../../utils/apiError';
 import { useLanguage } from '../../../context/LanguageContext';
 import { tx } from '../../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 
 type PackLine = {
   id: number;
@@ -69,24 +70,36 @@ export default function PackPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setIsLoading(true);
-    setNotFound(false);
-    setLoadError(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setIsLoading(true);
+      setNotFound(false);
+      setLoadError(null);
+    }
     catalogApi
       .getBundles()
       .then((res) => {
         if (!alive) return;
         const list: ApiBundle[] = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
         const found = list.find((b) => String(b.id) === String(packId)) ?? null;
-        if (found) setPack(found);
-        else setNotFound(true);
+        if (found) {
+          setPack(found);
+          setNotFound(false);
+          setLoadError(null);
+        } else if (!isBackground) {
+          setNotFound(true);
+        }
       })
       .catch((err) => {
-        if (!alive) return;
+        if (!alive || isBackground) return;
         if (apiErrorStatus(err) === 404) setNotFound(true);
         else {
           const message = alertApiError(err, 'pack-load');
@@ -99,7 +112,7 @@ export default function PackPage() {
     return () => {
       alive = false;
     };
-  }, [packId, reloadKey, refreshTick]);
+  }, [packId, reloadKey, refreshTick, refreshIsBackground]);
 
   if (isLoading) {
     return (

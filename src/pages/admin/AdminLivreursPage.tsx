@@ -1,5 +1,5 @@
 // Vue dédiée au suivi des livreurs et à l’assignation directe de commandes.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { adminApi } from '../../services/api';
 import { fmtFcfa, listOf, unwrap } from '../../services/api/unwrap';
@@ -16,6 +16,7 @@ import TableRowActions from '../../components/shared/TableRowActions';
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -58,12 +59,19 @@ export default function AdminLivreursPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const reload = () => setReloadKey((k) => k + 1);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setLoading(true);
-    setErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setLoading(true);
+      setErr(null);
+    }
     const allPages = async (fetch: (page: number) => Promise<any>) => {
       const acc: any[] = [];
       for (let page = 1; page <= MAX_PAGES; page++) {
@@ -76,7 +84,7 @@ export default function AdminLivreursPage() {
     Promise.all([
       allPages((page) => adminApi.getUsers({ role: 'livreur', page })),
       allPages((page) => adminApi.getOrders({ page })).catch((e) => {
-        alertApiError(e, 'admin-livreurs-orders');
+        if (!isBackground) alertApiError(e, 'admin-livreurs-orders');
         return [];
       }),
     ])
@@ -84,13 +92,16 @@ export default function AdminLivreursPage() {
         if (!alive) return;
         setLivreurs(ls);
         setOrders(os.map((r: any) => r?.data ?? r));
+        setErr(null);
       })
-      .catch((e) => alive && setErr(alertApiError(e, 'admin-livreurs')))
+      .catch((e) => {
+        if (alive && !isBackground) setErr(alertApiError(e, 'admin-livreurs'));
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [reloadKey, refreshTick]);
+  }, [reloadKey, refreshTick, refreshIsBackground]);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {

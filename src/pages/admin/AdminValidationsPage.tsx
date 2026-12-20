@@ -1,5 +1,5 @@
 // Validation des propositions de budget client (accepter, refuser ou envoyer une contre-proposition).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { adminApi } from '../../services/api';
 import { fmtFcfa, dateCourte, listOf, unwrap } from '../../services/api/unwrap';
@@ -19,6 +19,7 @@ import TableRowActions from '../../components/shared/TableRowActions';
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 import { subscribeRealtimeRefresh } from '../../hooks/useRealtimeNotifications';
 import { landmarkFromProposal } from '../../utils/negotiationLandmark';
 import { extractCounterOfferPrice, formatCounterProposalMessage } from '../../utils/negotiationCounter';
@@ -79,6 +80,8 @@ export default function AdminValidationsPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const reload = () => setReloadKey((k) => k + 1);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => subscribeRealtimeRefresh(['proposals'], reload), []);
@@ -86,8 +89,13 @@ export default function AdminValidationsPage() {
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setLoading(true);
-    setErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setLoading(true);
+      setErr(null);
+    }
     (async () => {
       const acc: any[] = [];
       for (let page = 1; page <= MAX_PAGES; page++) {
@@ -97,13 +105,19 @@ export default function AdminValidationsPage() {
       }
       return acc;
     })()
-      .then((acc) => alive && setProposals(acc))
-      .catch((e) => alive && setErr(alertApiError(e, 'admin-validations')))
+      .then((acc) => {
+        if (!alive) return;
+        setProposals(acc);
+        setErr(null);
+      })
+      .catch((e) => {
+        if (alive && !isBackground) setErr(alertApiError(e, 'admin-validations'));
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [reloadKey, refreshTick]);
+  }, [reloadKey, refreshTick, refreshIsBackground]);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {

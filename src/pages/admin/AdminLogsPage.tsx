@@ -1,5 +1,5 @@
 // Consultation et export CSV/PDF du journal d’audit des actions sensibles.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { adminApi } from '../../services/api';
 import { listOf } from '../../services/api/unwrap';
 import { initials } from '../../services/api/useLiveRows';
@@ -12,6 +12,7 @@ import { SkeletonBlock } from '../../components/shared/Skeleton';
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -60,25 +61,35 @@ export default function AdminLogsPage() {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState<10 | 25 | 50>(25);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setLoading(true);
-    setErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setLoading(true);
+      setErr(null);
+    }
     adminApi
       .getAuditLogs({ page, ...applied })
       .then((res: any) => {
         if (!alive) return;
         setLogs(listOf(res));
         setMeta({ page: Number(res?.current_page ?? page), last: Number(res?.last_page ?? 1), total: Number(res?.total ?? 0) });
+        setErr(null);
       })
-      .catch((e) => alive && setErr(alertApiError(e, 'admin-logs')))
+      .catch((e) => {
+        if (alive && !isBackground) setErr(alertApiError(e, 'admin-logs'));
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [page, perPage, applied, refreshTick]);
+  }, [page, perPage, applied, refreshTick, refreshIsBackground]);
 
   // Helper appliquer : réalise le traitement métier associé.
   const appliquer = () => {

@@ -1,5 +1,5 @@
 // Liste des livreurs rattachés à la zone du manager et statut de disponibilité.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ManagerLayout from '../../components/layout/manager/ManagerLayout';
 import MIcon from '../../components/shared/MIcon';
 import LoadingState from '../../components/shared/LoadingState';
@@ -12,6 +12,7 @@ import { tr, tx } from '../../i18n/tx';
 import { currentUserZone, isAdminRole } from '../../routes/authGuard';
 import { formatManagerZoneLabel } from '../../utils/managerAssignment';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -26,21 +27,34 @@ export default function ManagerEquipePage() {
   const [statut, setStatut] = useState(STATUSES[0]);
   const [ajout, setAjout] = useState(false);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setLoading(true);
-    setErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setLoading(true);
+      setErr(null);
+    }
     managerApi
       .getLivreurs()
-      .then((r) => alive && setLivreurs(listOf(unwrap(r))))
-      .catch((e) => alive && setErr(formatApiError(extractApiError(e))))
+      .then((r) => {
+        if (!alive) return;
+        setLivreurs(listOf(unwrap(r)));
+        setErr(null);
+      })
+      .catch((e) => {
+        if (alive && !isBackground) setErr(formatApiError(extractApiError(e)));
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [refreshTick]);
+  }, [refreshTick, refreshIsBackground]);
 
   const livs = useMemo(
     () => livreurs.filter((l) => statut === STATUSES[0] || String(l.statut ?? '').toLowerCase() === statut),

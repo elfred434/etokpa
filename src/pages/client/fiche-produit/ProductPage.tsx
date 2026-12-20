@@ -1,5 +1,5 @@
 // Fiche produit détaillée permettant l’ajout au panier, la commande directe et la négociation de prix.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useRouterState } from '@tanstack/react-router';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -29,6 +29,7 @@ import {
 import { useLanguage } from '../../../context/LanguageContext';
 import { tr, tx } from '../../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import { useFavorites } from '../../../services/favorites/favoritesStore';
 import ProductReviewsSection, { StarRatingDisplay } from '../../../components/client/ProductReviewsSection';
 
@@ -52,6 +53,8 @@ export default function ProductPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   const [quantity, setQuantity] = useState(1);
   const [offerInput, setOfferInput] = useState('');
@@ -65,29 +68,44 @@ export default function ProductPage() {
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
-    if (!silentRefreshActive()) setIsLoading(true);
-    setNotFound(false);
-    setLoadError(null);
+    let alive = true;
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) {
+      setIsLoading(true);
+      setNotFound(false);
+      setLoadError(null);
+    }
     catalogApi
       .getProduct(productId)
       .then((res) => {
+        if (!alive) return;
         const p = (res?.data ?? res) as ApiProduct;
         if (p && p.id) {
           setApiProduct(p);
+          setNotFound(false);
+          setLoadError(null);
           setOfferInput((current) => current || String(Math.max(1, Math.round(Number(p.prix) * 0.9))));
-        } else {
+        } else if (!isBackground) {
           setNotFound(true);
         }
       })
       .catch((err) => {
+        if (!alive || isBackground) return;
         if (apiErrorStatus(err) === 404) setNotFound(true);
         else {
           const message = alertApiError(err, 'product-load');
           if (!apiProduct) setLoadError(message);
         }
       })
-      .finally(() => setIsLoading(false));
-  }, [productId, reloadKey, refreshTick]);
+      .finally(() => {
+        if (alive) setIsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [productId, reloadKey, refreshTick, refreshIsBackground]);
 
   // Synchronise l’état avec le stockage local du navigateur.
   useEffect(() => {

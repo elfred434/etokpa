@@ -1,5 +1,5 @@
 // Page profil client : édition des coordonnées, photo, points de repère et raccourcis.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import toast from 'react-hot-toast';
@@ -20,6 +20,7 @@ import { authApi, catalogApi, ordersApi, paymentsApi, type ApiProduct, type User
 import { dateCourte, fmtFcfa, listOf, unwrap } from '../../../services/api/unwrap';
 import { tx } from '../../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import { rememberSessionUser } from '../../../routes/authGuard';
 import ProfilePhotoField from '../../../components/shared/ProfilePhotoField';
 import UserAvatar from '../../../components/shared/UserAvatar';
@@ -81,6 +82,8 @@ export default function ProfilePage() {
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
   const { favoriteIds, toggleFavorite } = useFavorites();
   const [favoriteProducts, setFavoriteProducts] = useState<ApiProduct[]>([]);
 
@@ -98,7 +101,7 @@ export default function ProfilePage() {
   const [pwError, setPwError] = useState<string | null>(null);
 
   // Récupère et normalise les données pour loadProfile.
-  const loadProfile = async () => {
+  const loadProfile = async (isBackground = false) => {
     try {
       const res = await authApi.getProfile();
       const p: UserProfile | undefined = res?.data ?? res;
@@ -108,20 +111,25 @@ export default function ProfilePage() {
         syncFavoritesFromProfile(p);
       }
     } catch (err) {
-      alertApiError(err, 'profile-load');
+      if (!isBackground) alertApiError(err, 'profile-load');
     }
   };
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     if (!isAuthenticated) return;
-    if (!silentRefreshActive()) setIsDataLoading(true);
+    let alive = true;
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) setIsDataLoading(true);
 
-    const p1 = loadProfile();
+    const p1 = loadProfile(isBackground);
 
     const p2 = ordersApi
       .getOrders()
       .then((res) => {
+        if (!alive) return;
         const list: Record<string, unknown>[] = res?.data ?? (Array.isArray(res) ? res : []);
         const mapped: OrderItem[] = list
           .map((o) => {
@@ -145,19 +153,25 @@ export default function ProfilePage() {
           .filter((o) => o.id > 0);
         setRecentOrders(mapped);
       })
-      .catch((err) => alertApiError(err, 'profile-orders'));
+      .catch((err) => {
+        if (!isBackground) alertApiError(err, 'profile-orders');
+      });
 
     const p3 = authApi
       .getDashboard()
       .then((d) => {
+        if (!alive) return;
         const n = Number(d?.commandes);
         setDashCount(Number.isFinite(n) ? n : null);
       })
-      .catch((err) => alertApiError(err, 'profile-dashboard'));
+      .catch((err) => {
+        if (!isBackground) alertApiError(err, 'profile-dashboard');
+      });
 
     const p4 = paymentsApi
       .listMine()
       .then((res) => {
+        if (!alive) return;
         const rows = listOf(unwrap(res)) as Record<string, unknown>[];
         const mapped: PaymentItem[] = rows
           .map((raw) => {
@@ -180,10 +194,17 @@ export default function ProfilePage() {
           .filter((p) => p.id > 0);
         setRecentPayments(mapped);
       })
-      .catch((err) => alertApiError(err, 'profile-payments'));
+      .catch((err) => {
+        if (!isBackground) alertApiError(err, 'profile-payments');
+      });
 
-    Promise.allSettled([p1, p2, p3, p4]).then(() => setIsDataLoading(false));
-  }, [isAuthenticated, refreshTick]);
+    Promise.allSettled([p1, p2, p3, p4]).then(() => {
+      if (alive) setIsDataLoading(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isAuthenticated, refreshTick, refreshIsBackground]);
 
   useEffect(() => {
     if (!isAuthenticated || favoriteIds.length === 0) {
