@@ -63,5 +63,12 @@ describe('AdminParametresPage — onglet commissions unifié', () => {
     const notifText = tabNotifications?.textContent ?? '';
     expect(notifText).toContain('Alerte Engorgement');
     expect(notifText).not.toContain('Alerte Engorgement Marché Dantokpa');
+
+    const tabMarket = container.querySelector('#tab-market');
+    expect(tabMarket).toBeTruthy();
+    const marketText = tabMarket?.textContent ?? '';
+    expect(marketText).toContain('Ouverture des Commandes en Ligne');
+    expect(marketText).not.toContain('Configuration Territoriale');
+    expect(marketText).not.toContain('Devise & Territoire');
   });
 });
