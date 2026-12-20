@@ -49,5 +49,19 @@ describe('AdminParametresPage — onglet commissions unifié', () => {
     expect(text).not.toContain('Prise en charge minimale par colis');
     expect(text).toContain('Indemnité kilométrique additionnelle');
     expect(text).toContain('FCFA/km');
+
+    const tabDelivery = container.querySelector('#tab-delivery');
+    expect(tabDelivery).toBeTruthy();
+    const deliveryText = tabDelivery?.textContent ?? '';
+    expect(deliveryText).toContain('Grille Tarifaire par Zone de Livraison');
+    expect(deliveryText).not.toContain('Options de Livraison');
+    expect(deliveryText).not.toContain('Majorations & Climat Urbain');
+    expect(deliveryText).not.toContain('Périmètre Limite & Délai Maximal');
+
+    const tabNotifications = container.querySelector('#tab-notifications');
+    expect(tabNotifications).toBeTruthy();
+    const notifText = tabNotifications?.textContent ?? '';
+    expect(notifText).toContain('Alerte Engorgement');
+    expect(notifText).not.toContain('Alerte Engorgement Marché Dantokpa');
   });
 });
