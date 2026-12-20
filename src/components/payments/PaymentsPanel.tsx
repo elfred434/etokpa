@@ -16,6 +16,7 @@ import { clearPaymentIntent, paymentIdempotencyKey, rememberPayment } from '../.
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { downloadCsvFile } from '../../utils/csvExport';
+import { fetchPagedChunks } from '../../utils/pagedFetch';
 import { safePaymentRedirectUrl } from '../../utils/safeUrl';
 import { downloadPaymentsHistoryPdf } from '../../services/receipts/receiptPdf';
 import { localeRecu } from '../../services/receipts/receiptLabels';
@@ -104,29 +105,25 @@ export default function PaymentsPanel({ source, title }: { source: PaymentSource
       return;
     }
     let alive = true;
-    type UserRow = { id?: number; nom_complet?: string; prenom?: string; nom?: string; telephone?: string | null };
-    const collect = (res: unknown, map: Record<number, ClientDirectoryEntry>) => {
-      for (const u of listOf(unwrap(res)) as UserRow[]) {
-        const nom = u?.nom_complet ?? [u?.prenom, u?.nom].filter(Boolean).join(' ');
-        const telephone = typeof u?.telephone === 'string' && u.telephone.trim() ? u.telephone.trim() : null;
-        if (u?.id != null && (nom || telephone)) {
-          map[Number(u.id)] = { nom: nom || `#${u.id}`, telephone };
-        }
-      }
-    };
     (async () => {
       try {
-        const first = await adminApi.getUsers({ per_page: 200 });
-        if (!alive) return;
         const map: Record<number, ClientDirectoryEntry> = {};
-        collect(first, map);
-        const body = (first as { data?: { meta?: { last_page?: number } }; meta?: { last_page?: number } })?.data ?? first;
-        const lastPage = Math.min(Number((body as { meta?: { last_page?: number } })?.meta?.last_page ?? 1) || 1, 20);
-        for (let page = 2; page <= lastPage; page += 1) {
-          const next = await adminApi.getUsers({ page, per_page: 200 });
-          if (!alive) return;
-          collect(next, map);
-        }
+        await fetchPagedChunks<any>((page) => adminApi.getUsers({ page, per_page: 200 }), {
+          batchSize: 4,
+          maxPages: 100,
+          isAlive: () => alive,
+          onChunk: (rows) => {
+            if (!alive) return;
+            for (const u of rows) {
+              const nom = u?.nom_complet ?? [u?.prenom, u?.nom].filter(Boolean).join(' ');
+              const telephone = typeof u?.telephone === 'string' && u.telephone.trim() ? u.telephone.trim() : null;
+              if (u?.id != null && (nom || telephone)) {
+                map[Number(u.id)] = { nom: nom || `#${u.id}`, telephone };
+              }
+            }
+          },
+        });
+        if (!alive) return;
         setAnnuaire(map);
         lastAnnuaireFetchRef.current = Date.now();
       } catch {

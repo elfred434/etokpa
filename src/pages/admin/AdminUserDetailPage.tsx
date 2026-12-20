@@ -4,8 +4,9 @@ import { useSearch } from '@tanstack/react-router';
 import AdminLayout from '../../components/layout/admin/AdminLayout';
 import { KeyValueGridSkeleton } from '../../components/shared/Skeleton';
 import { adminApi } from '../../services/api';
-import { unwrap, listOf, dateCourte } from '../../services/api/unwrap';
+import { dateCourte } from '../../services/api/unwrap';
 import { extractApiError, formatApiError } from '../../utils/apiError';
+import { findPagedItem } from '../../utils/pagedFetch';
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
@@ -37,14 +38,14 @@ export default function AdminUserDetailPage() {
     }
     (async () => {
       try {
-        let found: any = null;
-        for (let page = 1; page <= 10 && !found; page += 1) {
-          const r = await adminApi.getUsers({ page });
-          const list = listOf(unwrap(r));
-          if (list.length === 0) break;
-          found = list.find((u: any) => Number(u.id) === id);
-          if (list.length < 10) break;
-        }
+        const found =
+          id == null
+            ? null
+            : await findPagedItem<any>(
+                (page) => adminApi.getUsers({ page }),
+                (u: any) => Number(u?.id) === id,
+                { batchSize: 4, maxPages: 100, isAlive: () => alive },
+              );
         if (!alive) return;
         if (found) {
           setUser(found);

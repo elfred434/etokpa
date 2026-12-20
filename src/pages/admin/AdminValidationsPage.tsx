@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { adminApi } from '../../services/api';
 import { fmtFcfa, dateCourte, listOf, unwrap } from '../../services/api/unwrap';
 import { alertApiError, messageApi } from '../../utils/apiError';
+import { fetchPagedChunks } from '../../utils/pagedFetch';
 import { absImageUrl } from '../../utils/imageUrl';
 import AdminLayout from '../../components/layout/admin/AdminLayout';
 import MIcon from '../../components/shared/MIcon';
@@ -50,7 +51,7 @@ const DESIGN_CSS = `
 
 type Filtre = 'all' | 'en_attente' | 'accepte' | 'refuse';
 const PER_PAGE = 10;
-const MAX_PAGES = 25;
+const MAX_PAGES = 100;
 const TAB_ACTIVE = 'px-4 py-1.5 rounded-full text-sm font-medium bg-primary text-white shadow-sm shadow-primary/20';
 const TAB_IDLE = 'px-4 py-1.5 rounded-full text-sm font-medium bg-bg-card text-text-secondary border border-gray-200 hover:bg-gray-50 transition-colors';
 const STATUT: Record<string, { label: string; cls: string }> = {
@@ -92,22 +93,27 @@ export default function AdminValidationsPage() {
     const isTick = prevTickRef.current !== refreshTick;
     prevTickRef.current = refreshTick;
     const isBackground = isTick && refreshIsBackground;
-    if (!isTick && !silentRefreshActive()) {
+    const isSilent = isTick || silentRefreshActive();
+    if (!isSilent) {
       setLoading(true);
       setErr(null);
     }
-    (async () => {
-      const acc: any[] = [];
-      for (let page = 1; page <= MAX_PAGES; page++) {
-        const res: any = await adminApi.getProposals({ page });
-        acc.push(...listOf(res));
-        if (page >= Number(res?.last_page ?? res?.meta?.last_page ?? 1)) break;
-      }
-      return acc;
-    })()
-      .then((acc) => {
+    fetchPagedChunks<any>((page) => adminApi.getProposals({ page }), {
+      batchSize: 4,
+      maxPages: MAX_PAGES,
+      isAlive: () => alive,
+      onChunk: (rows, progress) => {
         if (!alive) return;
-        setProposals(acc);
+        if (!isSilent || progress.done) {
+          setProposals(rows);
+          setErr(null);
+          setLoading(false);
+        }
+      },
+    })
+      .then((r) => {
+        if (!alive) return;
+        setProposals(r.rows);
         setErr(null);
       })
       .catch((e) => {

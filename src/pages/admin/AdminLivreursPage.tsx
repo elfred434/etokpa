@@ -5,6 +5,7 @@ import { adminApi } from '../../services/api';
 import { fmtFcfa, listOf, unwrap } from '../../services/api/unwrap';
 import { zoneNom, initials } from '../../services/api/useLiveRows';
 import { alertApiError, extractApiError, formatApiError } from '../../utils/apiError';
+import { fetchPagedChunks } from '../../utils/pagedFetch';
 import { statutLivreur } from '../../utils/riderStatus';
 import { absImageUrl } from '../../utils/imageUrl';
 import { isLivreurDisponible, livreurZoneId } from '../../utils/managerAssignment';
@@ -29,7 +30,7 @@ const DESIGN_CSS = `
     `;
 
 const PER_PAGE = 10;
-const MAX_PAGES = 25;
+const MAX_PAGES = 100;
 
 // Helper ilYa : réalise le traitement métier associé.
 const ilYa = (iso?: string | null) => {
@@ -68,30 +69,44 @@ export default function AdminLivreursPage() {
     const isTick = prevTickRef.current !== refreshTick;
     prevTickRef.current = refreshTick;
     const isBackground = isTick && refreshIsBackground;
-    if (!isTick && !silentRefreshActive()) {
+    const isSilent = isTick || silentRefreshActive();
+    if (!isSilent) {
       setLoading(true);
       setErr(null);
     }
-    const allPages = async (fetch: (page: number) => Promise<any>) => {
-      const acc: any[] = [];
-      for (let page = 1; page <= MAX_PAGES; page++) {
-        const res = await fetch(page);
-        acc.push(...listOf(res));
-        if (page >= Number(res?.meta?.last_page ?? 1)) break;
-      }
-      return acc;
-    };
     Promise.all([
-      allPages((page) => adminApi.getUsers({ role: 'livreur', page })),
-      allPages((page) => adminApi.getOrders({ page })).catch((e) => {
-        if (!isBackground) alertApiError(e, 'admin-livreurs-orders');
-        return [];
-      }),
+      fetchPagedChunks<any>((page) => adminApi.getUsers({ role: 'livreur', page }), {
+        batchSize: 4,
+        maxPages: MAX_PAGES,
+        isAlive: () => alive,
+        onChunk: (rows, progress) => {
+          if (!alive) return;
+          if (!isSilent || progress.done) {
+            setLivreurs(rows);
+            setLoading(false);
+          }
+        },
+      }).then((r) => r.rows),
+      fetchPagedChunks<any>((page) => adminApi.getOrders({ page }), {
+        batchSize: 4,
+        maxPages: MAX_PAGES,
+        isAlive: () => alive,
+        mapRow: (r: any) => r?.data ?? r,
+        onChunk: (rows, progress) => {
+          if (!alive) return;
+          if (!isSilent || progress.done) setOrders(rows);
+        },
+      })
+        .then((r) => r.rows)
+        .catch((e) => {
+          if (!isBackground) alertApiError(e, 'admin-livreurs-orders');
+          return [];
+        }),
     ])
       .then(([ls, os]) => {
         if (!alive) return;
         setLivreurs(ls);
-        setOrders(os.map((r: any) => r?.data ?? r));
+        setOrders(os);
         setErr(null);
       })
       .catch((e) => {

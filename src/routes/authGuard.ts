@@ -185,9 +185,14 @@ export function homeForRole(role: string | null): '/admin' | '/manager' | '/livr
   return '/';
 }
 
+const DEVOPS_ADMIN_PATHS = ['/admin/systeme', '/admin/bdd-jobs', '/admin/cles-api', '/admin/securite'];
+
 // Helper pageRoles : réalise le traitement métier associé.
 export function pageRoles(pathname: string): { roles: AppRole[]; label: string } | null {
   const p = normPath(pathname);
+  if (DEVOPS_ADMIN_PATHS.some((base) => under(p, base))) {
+    return { roles: ['super_admin'], label: 'aux super administrateurs' };
+  }
   if (under(p, '/admin')) return { roles: ['admin', 'super_admin'], label: 'aux administrateurs' };
   if (under(p, '/manager')) return { roles: ['manager', 'admin', 'super_admin'], label: 'aux managers et aux administrateurs' };
   if (under(p, '/livreur')) return { roles: ['livreur'], label: 'aux livreurs' };

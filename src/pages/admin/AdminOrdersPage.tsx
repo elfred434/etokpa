@@ -6,7 +6,7 @@ import AdminLayout from '../../components/layout/admin/AdminLayout';
 import PlatformOrdersPanel, { type PlatformOrder } from '../../components/orders/PlatformOrdersPanel';
 import { SkeletonBlock } from '../../components/shared/Skeleton';
 import { adminApi, type AdminOrderStatus } from '../../services/api';
-import { listOf } from '../../services/api/unwrap';
+import { fetchPagedChunks } from '../../utils/pagedFetch';
 import { adminDialogs } from '../../components/shared/AdminActionDialogs';
 import {
   DIALOG_CANCEL_BTN_CLASS,
@@ -54,12 +54,10 @@ export default function AdminOrdersPage() {
     setAssignErr(null);
     setLivreursLoading(true);
     try {
-      const acc: any[] = [];
-      for (let page = 1; page <= 20; page++) {
-        const res = await adminApi.getUsers({ role: 'livreur', page });
-        acc.push(...listOf(res));
-        if (page >= Number(res?.meta?.last_page ?? 1)) break;
-      }
+      const { rows: acc } = await fetchPagedChunks<any>(
+        (page) => adminApi.getUsers({ role: 'livreur', page }),
+        { batchSize: 4, maxPages: 50 },
+      );
       setLivreurs(acc);
       const zoneId = order.landmark?.zone_id;
       const eligibles = zoneId

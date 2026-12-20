@@ -8,6 +8,7 @@ import { adminApi } from '../../services/api';
 import { useLiveRows } from '../../services/api/useLiveRows';
 import { fmtFcfa } from '../../services/api/unwrap';
 import { extractApiError, formatApiError, messageApi } from '../../utils/apiError';
+import { fetchPagedChunks } from '../../utils/pagedFetch';
 import { searchPlaces } from '../../services/api/geocode';
 import type { GeoPlace } from '../../services/api/geocode';
 import DESIGN_SCRIPT from './_scripts/AdminZonesPage';
@@ -182,8 +183,20 @@ export default function AdminZonesPage() {
   useDesignScript(DESIGN_SCRIPT);
   const { rows: zones, err, loading, reload } = useLiveRows(() => adminApi.getZones());
   const { rows: landmarks, reload: reloadLm } = useLiveRows(() => adminApi.getLandmarks());
-  const { rows: managers } = useLiveRows(() => adminApi.getUsers({ role: 'manager', per_page: 100 }));
-  const { rows: livreurs } = useLiveRows(() => adminApi.getUsers({ role: 'livreur', per_page: 100 }));
+  const { rows: managers } = useLiveRows(async () => {
+    const res = await fetchPagedChunks((page) => adminApi.getUsers({ role: 'manager', page }), {
+      batchSize: 4,
+      maxPages: 50,
+    });
+    return { data: res.rows };
+  });
+  const { rows: livreurs } = useLiveRows(async () => {
+    const res = await fetchPagedChunks((page) => adminApi.getUsers({ role: 'livreur', page }), {
+      batchSize: 4,
+      maxPages: 50,
+    });
+    return { data: res.rows };
+  });
   const { sombre } = useTheme();
   const teinteRepere = sombre ? '#fdba74' : '#9d4300';
   const teinteRepereInactive = sombre ? '#1c1917' : '#ffffff';

@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { useDesignScript } from '../../utils/designRuntime';
 import { adminApi } from '../../services/api';
 import { useLiveRows } from '../../services/api/useLiveRows';
-import { listOf } from '../../services/api/unwrap';
 import { extractApiError, formatApiError } from '../../utils/apiError';
+import { fetchPagedChunks } from '../../utils/pagedFetch';
 import DESIGN_SCRIPT from './_scripts/AdminCategoriesPage';
 import AdminLayout from '../../components/layout/admin/AdminLayout';
 import MIcon from '../../components/shared/MIcon';
@@ -59,13 +59,11 @@ export default function AdminCategoriesPage() {
   useDesignScript(DESIGN_SCRIPT);
   const { rows: cats, err, loading, reload } = useLiveRows(() => adminApi.getCategories());
   const { rows: produits } = useLiveRows(async () => {
-    const acc: any[] = [];
-    for (let page = 1; page <= 10; page++) {
-      const res: any = await adminApi.getProducts({ per_page: 100, page });
-      acc.push(...listOf(res));
-      if (page >= Number(res?.meta?.last_page ?? 1)) break;
-    }
-    return { data: acc };
+    const res = await fetchPagedChunks<any>((page) => adminApi.getProducts({ per_page: 100, page }), {
+      batchSize: 4,
+      maxPages: 100,
+    });
+    return { data: res.rows };
   });
   const countByCat = new Map<number, number>();
   produits.forEach((pr: any) => {

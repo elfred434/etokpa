@@ -6,6 +6,7 @@ import { adminApi, authApi } from '../../services/api';
 import { listOf, unwrap } from '../../services/api/unwrap';
 import { zoneNom, initials } from '../../services/api/useLiveRows';
 import { alertApiError, extractApiError, formatApiError } from '../../utils/apiError';
+import { fetchPagedChunks } from '../../utils/pagedFetch';
 import AdminLayout from '../../components/layout/admin/AdminLayout';
 import AdminNotificationBell from '../../components/layout/admin/AdminNotificationBell';
 import { TableBodySkeletonRows } from '../../components/shared/Skeleton';
@@ -46,7 +47,7 @@ const STATUT_UI: Record<string, { label: string; badge: string; dot: string }> =
 const TAB_IDLE = 'role-btn px-3.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-900 hover:bg-bg-card/80 transition-all';
 const TAB_ACTIVE = 'role-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-bg-card text-primary shadow-xs border border-primary/30 transition-all';
 const PER_PAGE = 10;
-const MAX_PAGES = 25;
+const MAX_PAGES = 100;
 
 type RoleTab = 'all' | 'client' | 'livreur' | 'manager' | 'admin';
 // Helper roleOf : réalise le traitement métier associé.
@@ -96,22 +97,28 @@ export default function AdminUsersPage() {
     const isTick = prevTickRef.current !== refreshTick;
     prevTickRef.current = refreshTick;
     const isBackground = isTick && refreshIsBackground;
-    if (!isTick && !silentRefreshActive()) {
+    const isSilent = isTick || silentRefreshActive();
+    if (!isSilent) {
       setLoading(true);
       setErr(null);
     }
-    (async () => {
-      const acc: any[] = [];
-      for (let page = 1; page <= MAX_PAGES; page++) {
-        const res: any = await adminApi.getUsers({ page });
-        acc.push(...listOf(res));
-        if (page >= Number(res?.meta?.last_page ?? 1)) return { acc, capped: false };
-      }
-      return { acc, capped: true };
-    })()
+    fetchPagedChunks<any>((page) => adminApi.getUsers({ page }), {
+      batchSize: 4,
+      maxPages: MAX_PAGES,
+      isAlive: () => alive,
+      onChunk: (rows, progress) => {
+        if (!alive) return;
+        if (!isSilent || progress.done) {
+          setUsers(rows);
+          setCapped(progress.capped);
+          setErr(null);
+          setLoading(false);
+        }
+      },
+    })
       .then((r) => {
         if (!alive) return;
-        setUsers(r.acc);
+        setUsers(r.rows);
         setCapped(r.capped);
         setErr(null);
       })

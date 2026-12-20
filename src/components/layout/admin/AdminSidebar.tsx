@@ -52,6 +52,7 @@ const IDLE_CLASS =
 export default function AdminSidebar({ currentPath, open = false, onClose }: AdminSidebarProps) {
   useLanguage();
   useAuthRevision();
+  const isSuperAdmin = currentRole() === 'super_admin';
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const activePath = currentPath || pathname;
   const asideRef = usePreservedScroll<HTMLElement>('admin-sidebar-aside');
@@ -107,8 +108,12 @@ export default function AdminSidebar({ currentPath, open = false, onClose }: Adm
       <nav ref={navRef} className="flex-1 space-y-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {groupLabel(tx("Gestion Métier (Admin)"))}
         {METIER_ITEMS.map(renderItem)}
-        {groupLabel(tx("DevOps & Core Engine"))}
-        {DEVOPS_ITEMS.map(renderItem)}
+        {isSuperAdmin && (
+          <>
+            {groupLabel(tx("DevOps & Core Engine"))}
+            {DEVOPS_ITEMS.map(renderItem)}
+          </>
+        )}
       </nav>
 
       <div

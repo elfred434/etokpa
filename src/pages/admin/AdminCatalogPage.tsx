@@ -9,6 +9,7 @@ import { absImageUrl } from '../../utils/imageUrl';
 import { fichierEnWebp, ImageWebpError } from '../../utils/toWebp';
 import { buildProductMutationPayload } from '../../utils/productPayload';
 import { formatSimpleApiError, messageApi } from '../../utils/apiError';
+import { fetchPagedChunks } from '../../utils/pagedFetch';
 import DESIGN_SCRIPT from './_scripts/AdminCatalogPage';
 import AdminLayout from '../../components/layout/admin/AdminLayout';
 import MIcon from '../../components/shared/MIcon';
@@ -20,6 +21,7 @@ import { MobileFilterDrawer, MobileFilterTrigger } from '../../components/shared
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { silentRefreshActive } from '../../services/refresh/refreshBus';
 
 // Styles CSS locaux injectés dans la page.
 const DESIGN_CSS = `
@@ -44,15 +46,24 @@ export default function AdminCatalogPage() {
   useLanguage();
   useDesignScript(DESIGN_SCRIPT);
   const refreshTick = useGlobalRefreshTick();
-  const { rows: produits, err, loading, reload } = useLiveRows(async () => {
-    const acc: any[] = [];
-    for (let page = 1; page <= 10; page++) {
-      const res: any = await adminApi.getProducts({ per_page: 100, page });
-      acc.push(...listOf(res));
-      if (page >= Number(res?.meta?.last_page ?? 1)) break;
-    }
-    return { data: acc };
+  const [streamedRows, setStreamedRows] = useState<any[] | null>(null);
+  const [chunkProgress, setChunkProgress] = useState<{ loaded: number; total: number } | null>(null);
+  const { rows: liveRows, err, loading, reload } = useLiveRows(async () => {
+    const res = await fetchPagedChunks<any>((p) => adminApi.getProducts({ per_page: 100, page: p }), {
+      batchSize: 4,
+      maxPages: 100,
+      onChunk: (rows, progress) => {
+        if (!silentRefreshActive()) {
+          setStreamedRows(rows);
+          setChunkProgress(progress.done ? null : { loaded: progress.loaded, total: progress.total });
+        }
+      },
+    });
+    setStreamedRows(null);
+    setChunkProgress(null);
+    return { data: res.rows };
   });
+  const produits = streamedRows ?? liveRows;
   const [cats, setCats] = useState<any[]>([]);
   const [tab, setTab] = useState<'produits' | 'categories'>('produits');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
@@ -346,7 +357,11 @@ export default function AdminCatalogPage() {
         </button>
       </div>
       <style>{DESIGN_CSS}</style>
-  <header className="sticky top-0 z-40 flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-border-default bg-bg-card px-4 py-2 sm:px-lg"> <div className="flex items-center gap-4"> <span className="font-h2 text-h2 font-bold text-primary">{tx("Gestion du catalogue")}</span> </div> <div className="flex items-center gap-6"> <div className="relative hidden lg:block"> <MIcon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary" /> <input className="pl-10 pr-4 py-2 bg-bg-secondary border border-border-default rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all w-64 max-w-full" placeholder={tx("Rechercher un produit...")} type="text" value={q} onChange={(e) => setQ(e.target.value)} /> </div> <div className="flex items-center gap-4 border-l border-border-default pl-6">  </div> </div> </header>  <div className="p-4 sm:p-lg space-y-lg min-w-0">  <div className="flex flex-col md:flex-row md:items-center justify-between gap-md"> <div className="flex flex-wrap gap-4 sm:gap-lg border-b border-border-default w-full md:w-auto"> {([['produits', tr(`Produits (${produitsF.length})`, `Products (${produitsF.length})`)], ['categories', tr(`Catégories (${catsF.length})`, `Categories (${catsF.length})`)]] as const).map(([k, label]) => (
+  <header className="sticky top-0 z-40 flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-border-default bg-bg-card px-4 py-2 sm:px-lg"> <div className="flex items-center gap-3"> <span className="font-h2 text-h2 font-bold text-primary">{tx("Gestion du catalogue")}</span> {chunkProgress && (
+    <span className="inline-flex items-center rounded-full bg-primary-lighter px-2.5 py-0.5 text-micro font-semibold text-primary">
+      {tr(`Chargement ${chunkProgress.loaded.toLocaleString('fr-FR')}/${chunkProgress.total.toLocaleString('fr-FR')}…`, `Loading ${chunkProgress.loaded.toLocaleString('en-US')}/${chunkProgress.total.toLocaleString('en-US')}…`)}
+    </span>
+  )} </div> <div className="flex items-center gap-6"> <div className="relative hidden lg:block"> <MIcon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary" /> <input className="pl-10 pr-4 py-2 bg-bg-secondary border border-border-default rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all w-64 max-w-full" placeholder={tx("Rechercher un produit...")} type="text" value={q} onChange={(e) => setQ(e.target.value)} /> </div> <div className="flex items-center gap-4 border-l border-border-default pl-6">  </div> </div> </header>  <div className="p-4 sm:p-lg space-y-lg min-w-0">  <div className="flex flex-col md:flex-row md:items-center justify-between gap-md"> <div className="flex flex-wrap gap-4 sm:gap-lg border-b border-border-default w-full md:w-auto"> {([['produits', tr(`Produits (${produitsF.length})`, `Products (${produitsF.length})`)], ['categories', tr(`Catégories (${catsF.length})`, `Categories (${catsF.length})`)]] as const).map(([k, label]) => (
                 <button key={k} type="button" onClick={() => setTab(k)} className={`pb-3 px-2 font-h3 text-h3 transition-all ${tab === k ? 'text-primary border-b-2 border-primary' : 'text-text-tertiary hover:text-on-surface-variant'}`}>{label}</button>
               ))} </div> <button className="flex w-full sm:w-auto items-center justify-center gap-2 bg-primary-container hover:bg-primary-hover text-white px-md py-2.5 rounded-lg font-bold shadow-lg shadow-primary/10 transition-transform active:scale-95" type="button" onClick={() => ouvrir(null)}> <MIcon name="add" />
                     {tx("Nouveau produit")}

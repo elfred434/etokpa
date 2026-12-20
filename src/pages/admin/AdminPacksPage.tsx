@@ -13,6 +13,7 @@ import { adminApi } from '../../services/api';
 import { fmtFcfa, listOf, unwrap } from '../../services/api/unwrap';
 import { extractApiError, formatApiError } from '../../utils/apiError';
 import { absImageUrl } from '../../utils/imageUrl';
+import { fetchPagedChunks } from '../../utils/pagedFetch';
 
 const CARD_W = 176;
 const CARD_H = 208;
@@ -97,13 +98,11 @@ function positionDans(el: HTMLElement, clientX: number, clientY: number, offsetX
 
 // Récupère et normalise les données pour chargerProduits.
 async function chargerProduits() {
-  const acc: Produit[] = [];
-  for (let page = 1; page <= 10; page++) {
-    const res: any = await adminApi.getProducts({ per_page: 100, page });
-    acc.push(...listOf(res));
-    if (page >= Number(res?.meta?.last_page ?? 1)) break;
-  }
-  return acc;
+  const res = await fetchPagedChunks<Produit>((page) => adminApi.getProducts({ per_page: 100, page }), {
+    batchSize: 4,
+    maxPages: 100,
+  });
+  return res.rows;
 }
 
 // Composant React Vignette : prépare l’état et affiche son interface.

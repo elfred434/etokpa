@@ -7,6 +7,7 @@ import { adminApi } from '../../services/api';
 import { useLiveRows } from '../../services/api/useLiveRows';
 import { unwrap, fmtFcfa, listOf } from '../../services/api/unwrap';
 import { extractApiError, formatApiError } from '../../utils/apiError';
+import { fetchPagedChunks } from '../../utils/pagedFetch';
 import MIcon from '../../components/shared/MIcon';
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
@@ -49,7 +50,7 @@ const ZONE_COLORS = [
   { cls: 'bg-border-default', css: 'var(--color-border-default)' },
 ];
 const LOW_STOCK = 5;
-const MAX_ORDER_PAGES = 25;
+const MAX_ORDER_PAGES = 100;
 
 // Helper dayKey : réalise le traitement métier associé.
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
@@ -131,23 +132,25 @@ export default function AdminDashboardPage() {
       setCapped(false);
       setChartErr(null);
     }
-    let reachedPageCap = false;
-    (async () => {
-      const acc: any[] = [];
-      for (let page = 1; page <= MAX_ORDER_PAGES; page++) {
-        const res: any = await adminApi.getOrders({ page });
-        const rows = listOf(res).map((r: any) => r?.data ?? r);
-        acc.push(...rows);
+    fetchPagedChunks<any>((page) => adminApi.getOrders({ page }), {
+      batchSize: 4,
+      maxPages: MAX_ORDER_PAGES,
+      isAlive: () => alive,
+      mapRow: (r: any) => r?.data ?? r,
+      stopWhen: (rows) => {
         const oldest = rows[rows.length - 1]?.created_at;
-        if (page >= Number(res?.meta?.last_page ?? 1) || !oldest || new Date(oldest) < since) return acc;
-        if (page === MAX_ORDER_PAGES) reachedPageCap = true;
-      }
-      return acc;
-    })()
-      .then((acc) => {
+        return !oldest || new Date(oldest) < since;
+      },
+      onChunk: (rows, progress) => {
+        if (!alive || isTick) return;
+        setPeriodOrders(rows.filter((o) => o?.created_at && new Date(o.created_at) >= since));
+        setCapped(progress.capped);
+      },
+    })
+      .then((res) => {
         if (!alive) return;
-        setPeriodOrders(acc.filter((o) => o?.created_at && new Date(o.created_at) >= since));
-        setCapped(reachedPageCap);
+        setPeriodOrders(res.rows.filter((o) => o?.created_at && new Date(o.created_at) >= since));
+        setCapped(res.capped);
         setChartErr(null);
       })
       .catch((e) => {
@@ -213,28 +216,48 @@ export default function AdminDashboardPage() {
 
   const [lowStock, setLowStock] = useState<{ id: number; nom: string; stock: number | null }[] | null>(null);
   const [lowStockErr, setLowStockErr] = useState<string | null>(null);
+  const prevLowStockTickRef = useRef(refreshTick);
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
-    adminApi
-      .getProducts({ per_page: 100 })
-      .then((r: any) =>
-        setLowStock(
-          listOf(unwrap(r))
-            .filter((p: any) => p.disponible === false || (p.stock != null && Number(p.stock) <= LOW_STOCK))
-            .sort((a: any, b: any) => {
-              const sa = a.disponible === false ? -1 : Number(a.stock ?? 0);
-              const sb = b.disponible === false ? -1 : Number(b.stock ?? 0);
-              return sa - sb;
-            })
-            .map((p: any) => ({
-              id: Number(p.id),
-              nom: String(p.nom),
-              stock: p.stock == null ? null : Number(p.stock),
-            })),
-        ),
-      )
-      .catch((e) => setLowStockErr(formatApiError(extractApiError(e))));
-  }, [refreshTick]);
+    let alive = true;
+    const isTick = prevLowStockTickRef.current !== refreshTick;
+    prevLowStockTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    const toLowStock = (rows: any[]) =>
+      rows
+        .filter((p: any) => p.disponible === false || (p.stock != null && Number(p.stock) <= LOW_STOCK))
+        .sort((a: any, b: any) => {
+          const sa = a.disponible === false ? -1 : Number(a.stock ?? 0);
+          const sb = b.disponible === false ? -1 : Number(b.stock ?? 0);
+          return sa - sb;
+        })
+        .map((p: any) => ({
+          id: Number(p.id),
+          nom: String(p.nom),
+          stock: p.stock == null ? null : Number(p.stock),
+        }));
+
+    fetchPagedChunks<any>((page) => adminApi.getProducts({ per_page: 100, page }), {
+      batchSize: 4,
+      maxPages: 100,
+      isAlive: () => alive,
+      onChunk: (rows, progress) => {
+        if (!alive) return;
+        if (!isTick || progress.done) setLowStock(toLowStock(rows));
+      },
+    })
+      .then((res) => {
+        if (!alive) return;
+        setLowStock(toLowStock(res.rows));
+        setLowStockErr(null);
+      })
+      .catch((e) => {
+        if (alive && !isBackground) setLowStockErr(formatApiError(extractApiError(e)));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [refreshTick, refreshIsBackground]);
   const [selected, setSelected] = useState<Activity | null>(null);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
