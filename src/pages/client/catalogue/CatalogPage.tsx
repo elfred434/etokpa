@@ -601,20 +601,20 @@ export default function CatalogPage() {
 
   // Helper badges : réalise le traitement métier associé.
   const badges = (p: CatalogProduct) => (
-    <div className="absolute left-2 top-2 flex flex-col gap-1">
+    <div className="absolute left-3 top-3 flex flex-col gap-1.5">
       {p.stock === 'available' && (
-        <span className="flex items-center gap-1 rounded-full bg-success px-2 py-0.5 text-[10px] font-bold text-white">
+        <span className="flex items-center gap-1 rounded-full bg-success px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
           <span className="h-1.5 w-1.5 rounded-full bg-bg-card" /> {tx("Disponible")}
         </span>
       )}
-      {p.promo && <span className="rounded-full bg-amber px-2 py-0.5 text-[10px] font-bold text-white">{p.promo}</span>}
+      {p.promo && <span className="rounded-full bg-amber px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">{p.promo}</span>}
       {p.stock === 'low' && (
-        <span className="flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-white">
+        <span className="flex items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
           <span className="h-1.5 w-1.5 rounded-full bg-bg-card" /> {tx("Stock faible")}
         </span>
       )}
       {p.stock === 'none' && (
-        <span className="flex items-center gap-1 rounded-full bg-ink-3 px-2 py-0.5 text-[10px] font-bold text-white">
+        <span className="flex items-center gap-1 rounded-full bg-ink-3 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
           <span className="h-1.5 w-1.5 rounded-full bg-bg-card" /> {tx("Rupture")}
         </span>
       )}
@@ -633,11 +633,11 @@ export default function CatalogPage() {
         }}
       />
 
-      <main className="mx-auto flex w-full min-w-0 max-w-[1200px] gap-4 px-4 pt-lg pb-[80px] lg:pb-lg">
-        <aside className="hidden w-[260px] flex-shrink-0 space-y-md md:block">
-          <div className="rounded-xl border-[0.5px] border-line bg-bg-card p-md shadow-sm">
-            <h3 className="mb-md font-h3 text-h3">{tx("Catégories")}</h3>
-            <nav className="space-y-1">
+      <main className="mx-auto flex w-full min-w-0 max-w-[1440px] gap-8 px-5 pb-28 pt-8 sm:px-8 md:gap-8 md:pt-10 lg:gap-10 lg:px-10 lg:pb-16 xl:gap-12">
+        <aside className="hidden w-[232px] flex-shrink-0 md:block lg:w-[252px]">
+          <div className="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl border border-line bg-bg-card p-5 shadow-sm lg:p-6">
+            <h3 className="mb-5 font-h3 text-h3">{tx("Catégories")}</h3>
+            <nav className="space-y-1.5">
               {categories.map((c) => (
                 <button
                   key={c.id}
@@ -733,7 +733,7 @@ export default function CatalogPage() {
               <div className="space-y-6">
                 <div>
                   <h4 className="mb-sm font-h3 text-h3 text-on-surface">{tx("Catégories")}</h4>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-3">
                     {categories.map((c) => (
                       <button
                         key={c.id}
@@ -744,7 +744,7 @@ export default function CatalogPage() {
                           syncCatalogUrl({ cat: c.id, page: 1 });
                         }}
                         className={clsx(
-                          'flex items-center gap-2 rounded-lg p-2 text-left text-xs transition-all',
+                          'flex min-h-11 items-center gap-2 rounded-xl p-3 text-left text-xs transition-all',
                           cat === c.id ? 'bg-primary-lighter font-bold text-primary' : 'bg-page text-ink-2',
                         )}
                       >
@@ -814,8 +814,8 @@ export default function CatalogPage() {
           </div>
         )}
 
-        <section ref={catalogTopRef} className="min-w-0 flex-grow">
-          <div className="mb-md">
+        <section ref={catalogTopRef} className="min-w-0 flex-1 scroll-mt-20">
+          <div className="mb-8">
             <div className="relative">
               <svg aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-3" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" strokeLinecap="round" /></svg>
               <input
@@ -828,14 +828,14 @@ export default function CatalogPage() {
                   syncCatalogUrl({ q: val, page: 1 });
                 }}
                 placeholder={tx("Rechercher un produit (nom ou description)…")}
-                className="w-full rounded-[10px] border-0.5 border-line bg-card py-3 pl-10 pr-4 text-label placeholder:text-ink-3 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                className="w-full rounded-xl border border-line bg-bg-card py-3.5 pl-11 pr-4 text-label shadow-sm placeholder:text-ink-3 focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
             </div>
           </div>
-          <div className="mb-md flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between md:mb-lg">
-            <div>
+          <div className="mb-7 flex flex-col gap-5 border-b border-line pb-6 xl:mb-8 xl:flex-row xl:items-end xl:justify-between">
+            <div className="min-w-0">
               <h2 className="font-h1 text-h1 text-on-surface">{catTitle}</h2>
-              <p className="mt-1 flex flex-wrap items-center gap-2 text-ink-2">
+              <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-2">
                 {listLoading ? (
                   <SkeletonBlock as="span" className="inline-block h-4 w-32 align-middle" />
                 ) : listError ? (
@@ -855,7 +855,7 @@ export default function CatalogPage() {
                 )}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setMobileFilterOpen(true)}
@@ -929,7 +929,7 @@ export default function CatalogPage() {
           {packMode && (
             <Link
               to="/mes-packs"
-              className="mb-md flex items-center justify-between gap-3 rounded-xl border-[0.5px] border-line bg-gradient-to-r from-primary-lighter to-primary-light px-md py-4 transition hover:shadow-md"
+              className="mb-7 flex items-center justify-between gap-4 rounded-2xl border border-line bg-gradient-to-r from-primary-lighter to-primary-light px-6 py-5 transition hover:shadow-md"
             >
               <span className="flex items-center gap-3">
                 <MIcon name="shopping_basket" className="text-[22px] text-primary" />
@@ -961,7 +961,7 @@ export default function CatalogPage() {
               {packMode ? tx("Aucun pack ne correspond à ces filtres.") : tx("Aucun produit ne correspond à ces filtres.")}
             </div>
           ) : view === 'grid' ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:gap-6 xl:grid-cols-3 xl:gap-7">
               {visible.map((p) => (
                 <div
                   key={p.id}
@@ -969,13 +969,13 @@ export default function CatalogPage() {
                   style={{ scrollMarginTop: '76px' }}
                   onClick={() => openItem(p)}
                   className={clsx(
-                    'group cursor-pointer overflow-hidden rounded-xl border-[0.5px] bg-bg-card transition-all hover:shadow-md',
+                    'group flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border bg-bg-card shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md',
                     highlightedId === p.id
                       ? 'border-primary ring-2 ring-primary shadow-lg'
                       : 'border-line',
                   )}
                 >
-                  <div className="relative flex h-[110px] items-center justify-center bg-gradient-to-br from-primary-lighter to-primary-light">
+                  <div className="relative flex h-[180px] shrink-0 items-center justify-center bg-gradient-to-br from-primary-lighter to-primary-light sm:h-[170px] lg:h-[190px] xl:h-[200px]">
                     <ImageWithFallback
                       src={p.image}
                       alt={p.nom}
@@ -993,7 +993,7 @@ export default function CatalogPage() {
                           void toggleFavorite(Number(p.id), p.nom);
                         }}
                         className={clsx(
-                          'absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full border shadow-xs transition-all cursor-pointer',
+                          'absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full border shadow-xs transition-all cursor-pointer',
                           isFavorite(Number(p.id))
                             ? 'border-error bg-error-light text-error'
                             : 'border-line bg-bg-card/90 text-ink-2 hover:text-error',
@@ -1007,18 +1007,18 @@ export default function CatalogPage() {
                       </button>
                     )}
                   </div>
-                  <div className="p-md">
-                    <h4 className="line-clamp-1 text-label font-semibold text-ink">{p.nom}</h4>
-                    <p className="mt-1 text-ink-2">{p.meta}</p>
+                  <div className="flex flex-1 flex-col p-5 lg:p-6">
+                    <h4 className="line-clamp-2 text-base font-semibold leading-snug text-ink">{p.nom}</h4>
+                    <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-ink-2">{p.meta}</p>
                     {!p.isPack && (p.avisCount ?? 0) > 0 && (
-                      <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-amber-light px-2 py-0.5 text-[11px] font-semibold text-amber-text">
+                      <div className="mt-2.5 inline-flex w-fit items-center gap-1 rounded-full bg-amber-light px-2.5 py-0.5 text-[11px] font-semibold text-amber-text">
                         <MIcon name="star" className="text-[13px]" style={{ fontVariationSettings: "'FILL' 1" }} />
                         <span>{Number(p.noteMoyenne ?? 0).toFixed(1)}</span>
                         <span className="opacity-80">({p.avisCount})</span>
                       </div>
                     )}
-                    <div className="mt-4 flex items-center justify-between">
-                      <div>
+                    <div className="mt-auto flex items-center justify-between gap-3 pt-6">
+                      <div className="min-w-0">
                         <span className="font-price text-price text-primary">{p.prixLabel}</span>
                         {p.prixAncienLabel && (
                           <span className="block text-micro text-ink-3 line-through">{p.prixAncienLabel}</span>
@@ -1033,7 +1033,7 @@ export default function CatalogPage() {
                             e.stopPropagation();
                             addToCart(p);
                           }}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white transition-all hover:bg-primary-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-white transition-all hover:bg-primary-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
                         >
                           <MIcon name="add" className="text-[20px]" />
                         </button>
@@ -1044,7 +1044,7 @@ export default function CatalogPage() {
               ))}
             </div>
           ) : (
-            <div className="flex flex-col gap-3 sm:gap-4">
+            <div className="flex flex-col gap-4 sm:gap-5">
               {visible.map((p) => (
                 <div
                   key={p.id}
@@ -1052,14 +1052,14 @@ export default function CatalogPage() {
                   style={{ scrollMarginTop: '76px' }}
                   onClick={() => openItem(p)}
                   className={clsx(
-                    'group flex cursor-pointer flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-md rounded-xl border-[0.5px] bg-bg-card p-3 sm:p-md transition-all hover:shadow-md',
+                    'group flex cursor-pointer flex-col items-start justify-between gap-5 rounded-2xl border bg-bg-card p-4 shadow-sm transition-all hover:shadow-md sm:flex-row sm:items-center sm:p-5 lg:gap-7 lg:p-6',
                     highlightedId === p.id
                       ? 'border-primary ring-2 ring-primary shadow-lg'
                       : 'border-line',
                   )}
                 >
-                  <div className="flex items-center gap-3 w-full sm:w-auto">
-                    <div className="relative flex h-[70px] w-[90px] sm:h-[80px] sm:w-[110px] shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary-lighter to-primary-light">
+                  <div className="flex min-w-0 w-full items-center gap-4 sm:w-auto sm:flex-1 lg:gap-5">
+                    <div className="relative flex h-[84px] w-[96px] shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary-lighter to-primary-light sm:h-[92px] sm:w-[116px]">
                       <ImageWithFallback
                         src={p.image}
                         alt={p.nom}
@@ -1068,8 +1068,8 @@ export default function CatalogPage() {
                       />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h4 className="text-xs sm:text-label font-semibold text-ink line-clamp-1">{p.nom}</h4>
-                      <p className="mt-0.5 text-xs text-ink-2">{p.meta}</p>
+                      <h4 className="line-clamp-2 text-sm font-semibold leading-snug text-ink sm:text-base">{p.nom}</h4>
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-ink-2 sm:text-sm">{p.meta}</p>
 
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {!p.isPack && (p.avisCount ?? 0) > 0 && (
@@ -1102,7 +1102,7 @@ export default function CatalogPage() {
                     </div>
                   </div>
 
-                  <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-md border-t sm:border-t-0 border-line/60 pt-2 sm:pt-0">
+                  <div className="flex w-full items-center justify-between gap-5 border-t border-line pt-4 sm:w-auto sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
                     <div className="text-left sm:text-right">
                       <span className="font-price text-sm sm:text-price text-primary">{p.prixLabel}</span>
                       {p.prixAncienLabel && (
@@ -1153,7 +1153,7 @@ export default function CatalogPage() {
           )}
 
           {!listLoading && !listError && filtered.length > 0 && (
-            <div className="mt-xl flex flex-col items-center justify-between gap-3 rounded-xl border-[0.5px] border-line bg-bg-card px-md py-3 sm:flex-row">
+            <div className="mt-10 flex flex-col items-center justify-between gap-5 rounded-2xl border border-line bg-bg-card px-5 py-5 sm:px-6 lg:mt-12 lg:flex-row">
               <p className="text-xs text-ink-2">
                 {tr(
                   `Affichage ${rangeStart.toLocaleString('fr-FR')}–${rangeEnd.toLocaleString('fr-FR')} sur ${filtered.length.toLocaleString('fr-FR')} · Page ${currentPage.toLocaleString('fr-FR')} / ${totalPages.toLocaleString('fr-FR')}`,
