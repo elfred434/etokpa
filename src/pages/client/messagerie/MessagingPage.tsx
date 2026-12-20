@@ -86,6 +86,7 @@ export default function MessagingPage() {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const appliedQueryOrderRef = useRef<number | undefined>(undefined);
+  const prevConvIdRef = useRef<number | null>(null);
 
   const currentUserId = (() => {
     const raw = localStorage.getItem('tokpa_user');
@@ -219,12 +220,17 @@ export default function MessagingPage() {
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     if (!isAuthenticated || !activeConvId) {
+      prevConvIdRef.current = null;
       setMessages([]);
       return;
     }
 
+    const convChanged = prevConvIdRef.current !== activeConvId;
+    prevConvIdRef.current = activeConvId;
     let alive = true;
-    setMessages([]);
+    if (convChanged) {
+      setMessages([]);
+    }
 
     chatApi
       .getMessages(activeConvId)

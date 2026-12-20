@@ -1,9 +1,11 @@
 // Cloche de notifications avec menu déroulant pour les espaces admin et manager.
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import NotificationItem from '../../shared/NotificationItem';
 import { notificationsApi, type ApiNotification } from '../../../services/api';
 import { subscribeRealtimeRefresh } from '../../../hooks/useRealtimeNotifications';
+import { useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import { describeNotification, formatTime } from '../../../utils/notificationText';
 import { alertApiError } from '../../../utils/apiError';
 import type { AppNotification } from '../../../types/models';
@@ -21,8 +23,11 @@ export default function AdminNotificationBell({ className, icon, dotClassName = 
   useLanguage();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AppNotification[]>([]);
+  const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
-  const load = useCallback(() => {
+  const load = useCallback((background = false) => {
     notificationsApi
       .getNotifications(1)
       .then((res) => {
@@ -34,13 +39,22 @@ export default function AdminNotificationBell({ className, icon, dotClassName = 
           }),
         );
       })
-      .catch((e) => alertApiError(e, 'admin-notifications'));
+      .catch((e) => {
+        if (!background) alertApiError(e, 'admin-notifications');
+      });
   }, []);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
-    load();
-    return subscribeRealtimeRefresh(['notifications'], load);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    load(isTick && refreshIsBackground);
+  }, [load, refreshTick, refreshIsBackground]);
+
+  useEffect(() => {
+    return subscribeRealtimeRefresh(['notifications'], (event) => {
+      if (event.scope === 'notifications') load(true);
+    });
   }, [load]);
 
   const unread = items.filter((n) => n.unread).length;

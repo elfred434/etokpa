@@ -22,6 +22,8 @@ export interface Product {
   badges: ProductBadge[];
   image?: string;
   description?: string;
+  avisCount?: number;
+  noteMoyenne?: number | null;
   negotiated?: { oldPrice: number };
 }
 

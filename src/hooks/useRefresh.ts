@@ -7,6 +7,7 @@ import {
   requestRefresh,
   silentRefreshActive,
   backgroundRefreshActive,
+  isBackgroundRefreshOrigin,
   type RefreshOrigin,
   type RefreshState,
 } from '../services/refresh/refreshBus';
@@ -14,14 +15,45 @@ import {
 export const AUTO_REFRESH_MS = 30_000;
 const RESUME_AFTER_MS = 8_000;
 
+const AUTH_ROUTE_PREFIXES = [
+  '/connexion',
+  '/inscription',
+  '/mot-de-passe-oublie',
+  '/reset-password',
+  '/verification-2fa',
+];
+
+// Vérifie si l’écran courant est une page d’authentification où l’auto-refresh est inutile.
+function isAuthRoute(): boolean {
+  if (typeof window === 'undefined' || !window.location) return false;
+  const pathname = window.location.pathname || '/';
+  return AUTH_ROUTE_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
+// Vérifie si le navigateur est connecté avant de lancer un rafraîchissement périodique.
+function isNavigatorOnline(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  return navigator.onLine !== false;
+}
+
+export interface GlobalRefreshSignal {
+  tick: number;
+  origin: RefreshOrigin | null;
+  isBackground: boolean;
+}
+
 // Hook React useAutoRefresh : encapsule l’état et les effets associés.
-export function useAutoRefresh(intervalMs: number = AUTO_REFRESH_MS): void {
+export function useAutoRefresh(intervalMs: number = AUTO_REFRESH_MS, enabled = true): void {
   // Enregistre les écouteurs d’événements navigateur et les nettoie au démontage.
   useEffect(() => {
+    if (!enabled) return;
     let hiddenAt: number | null = null;
 
+    const canAutoRun = () =>
+      document.visibilityState === 'visible' && isNavigatorOnline() && !isAuthRoute();
+
     const tick = () => {
-      if (document.visibilityState === 'visible') void requestRefresh('auto');
+      if (canAutoRun()) void requestRefresh('auto');
     };
 
     const intervalId = window.setInterval(tick, intervalMs);
@@ -33,19 +65,27 @@ export function useAutoRefresh(intervalMs: number = AUTO_REFRESH_MS): void {
       }
       const absence = hiddenAt ? Date.now() - hiddenAt : 0;
       hiddenAt = null;
-      if (absence >= RESUME_AFTER_MS) void requestRefresh('auto');
+      if (absence >= RESUME_AFTER_MS && canAutoRun()) void requestRefresh('auto');
     };
 
-    const onOnline = () => void requestRefresh('network');
+    const onPageShow = (ev: PageTransitionEvent) => {
+      if (ev.persisted && canAutoRun()) void requestRefresh('auto');
+    };
+
+    const onOnline = () => {
+      if (!isAuthRoute()) void requestRefresh('network');
+    };
 
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onPageShow);
     window.addEventListener('online', onOnline);
     return () => {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('online', onOnline);
     };
-  }, [intervalMs]);
+  }, [intervalMs, enabled]);
 }
 
 // Hook React useRefreshState : encapsule l’état et les effets associés.
@@ -64,20 +104,33 @@ export function useGlobalRefreshListener(listener: (origin: RefreshOrigin) => vo
   useEffect(() => onGlobalRefresh((origin) => ref.current(origin)), []);
 }
 
-// Hook React useGlobalRefreshTick : encapsule l’état et les effets associés.
-export function useGlobalRefreshTick(): number {
-  const [tick, setTick] = useState(0);
+// Hook React useGlobalRefreshSignal : expose le compteur de tick et son origine exacte.
+export function useGlobalRefreshSignal(): GlobalRefreshSignal {
+  const [signal, setSignal] = useState<GlobalRefreshSignal>({
+    tick: 0,
+    origin: null,
+    isBackground: false,
+  });
   // Enregistre les écouteurs d’événements navigateur et les nettoie au démontage.
   useEffect(() => {
     const handler = (ev: Event) => {
-      const origin = (ev as CustomEvent<{ origin?: RefreshOrigin }>).detail?.origin;
+      const origin = (ev as CustomEvent<{ origin?: RefreshOrigin }>).detail?.origin ?? 'manual';
       if (origin === 'realtime') return;
-      setTick((t) => t + 1);
+      setSignal((prev) => ({
+        tick: prev.tick + 1,
+        origin,
+        isBackground: isBackgroundRefreshOrigin(origin),
+      }));
     };
     window.addEventListener('tokpa:refresh', handler as EventListener);
     return () => window.removeEventListener('tokpa:refresh', handler as EventListener);
   }, []);
-  return tick;
+  return signal;
+}
+
+// Hook React useGlobalRefreshTick : encapsule l’état et les effets associés.
+export function useGlobalRefreshTick(): number {
+  return useGlobalRefreshSignal().tick;
 }
 
 export { silentRefreshActive, backgroundRefreshActive, requestRefresh };

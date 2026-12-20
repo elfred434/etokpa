@@ -1,7 +1,16 @@
 // Configure l’instance Axios (URL API, token Bearer, intercepteur 401 et contexte de rafraîchissement).
 import axios from 'axios';
-import { backgroundRefreshActive } from '../refresh/refreshBus';
-import { markBackgroundRefreshRequest } from '../refresh/refreshRequestContext';
+import {
+  backgroundRefreshActive,
+  beginTrackedRefreshRequest,
+  markRefreshError,
+  silentRefreshActive,
+} from '../refresh/refreshBus';
+import {
+  attachRefreshTracker,
+  markBackgroundRefreshRequest,
+  releaseRefreshTracker,
+} from '../refresh/refreshRequestContext';
 import { normalizeApiBaseUrl } from '../../utils/apiBaseUrl';
 import { captureFrontendError } from '../errors/frontendErrorReporter';
 
@@ -18,7 +27,12 @@ export const apiClient = axios.create({
 
 apiClient.interceptors.request.use(
   (config) => {
-    if (backgroundRefreshActive()) markBackgroundRefreshRequest(config);
+    const method = String(config.method ?? 'get').toLowerCase();
+    const isRead = method === 'get' || method === 'head';
+    if (isRead && backgroundRefreshActive()) markBackgroundRefreshRequest(config);
+    if (isRead && silentRefreshActive()) {
+      attachRefreshTracker(config, beginTrackedRefreshRequest());
+    }
     const token = localStorage.getItem('tokpa_token');
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -48,8 +62,15 @@ function sessionRejected(error: { response?: { status?: number; data?: { message
 }
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    releaseRefreshTracker(response);
+    return response;
+  },
   (error) => {
+    releaseRefreshTracker(error);
+    if (!isRequestCancellation(error)) {
+      markRefreshError();
+    }
     const status = (error as { response?: { status?: number } } | null)?.response?.status;
     if (!isRequestCancellation(error) && (status == null || status >= 500)) {
       captureFrontendError(error, { source: 'api', status });

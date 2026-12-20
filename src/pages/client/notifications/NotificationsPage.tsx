@@ -1,5 +1,5 @@
 // Centre de notifications client avec filtrage et marquage comme lues.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import clsx from 'clsx';
 import ClientNavbar from '../../../components/layout/client/ClientNavbar';
@@ -14,6 +14,8 @@ import { alertApiError } from '../../../utils/apiError';
 import { useAuthGuard } from '../../../hooks/useAuthGuard';
 import { useLanguage } from '../../../context/LanguageContext';
 import { subscribeRealtimeRefresh } from '../../../hooks/useRealtimeNotifications';
+import { useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import { notificationsApi, type ApiNotification } from '../../../services/api';
 import type { NotificationType } from '../../../types/models';
 import { describeNotification, formatTime } from '../../../utils/notificationText';
@@ -50,9 +52,12 @@ export default function NotificationsPage() {
   const [pageCount, setPageCount] = useState(1);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   const loadPage = useCallback(
-    (p: number) => {
+    (p: number, background = false) => {
       if (!isAuthenticated) return;
       notificationsApi
         .getNotifications(p)
@@ -76,22 +81,28 @@ export default function NotificationsPage() {
           setHasLoaded(true);
         })
         .catch((err) => {
-          setLoadError(alertApiError(err, 'notifications-load'));
+          if (!background || !hasLoaded) {
+            setLoadError(alertApiError(err, 'notifications-load'));
+          }
           setHasLoaded(true);
         });
     },
-    [isAuthenticated, isFr],
+    [isAuthenticated, isFr, hasLoaded],
   );
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
-    loadPage(page);
-  }, [loadPage, page]);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    loadPage(page, isTick && refreshIsBackground);
+  }, [loadPage, page, refreshTick, refreshIsBackground]);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     if (!isAuthenticated) return;
-    return subscribeRealtimeRefresh(['notifications'], () => loadPage(page));
+    return subscribeRealtimeRefresh(['notifications'], (event) => {
+      if (event.scope === 'notifications') loadPage(page, true);
+    });
   }, [isAuthenticated, loadPage, page]);
 
   if (isLoading || !isAuthenticated) {

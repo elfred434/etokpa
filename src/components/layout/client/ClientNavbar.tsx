@@ -44,6 +44,7 @@ export default function ClientNavbar({ search, onSearch, searchPlaceholder }: Cl
   const onNegociations = pathname.startsWith('/negociations');
   const onCommandes = pathname.startsWith('/commandes');
   const onPaiements = pathname.startsWith('/paiements');
+  const onLitiges = pathname.startsWith('/litiges');
   const space = hasSession() ? staffSpace(currentRole()) : null;
 
   // Valide et transmet l’action submitSearch.
@@ -120,6 +121,17 @@ export default function ClientNavbar({ search, onSearch, searchPlaceholder }: Cl
             >
               {tx("Paiements")}
             </Link>
+            <Link
+              to="/litiges"
+              className={clsx(
+                'py-3 font-body text-body transition-colors',
+                onLitiges
+                  ? 'border-b-2 border-primary-shade font-bold text-primary-shade'
+                  : 'rounded px-2 text-on-surface-variant hover:bg-primary-lighter',
+              )}
+            >
+              {tx("Litiges")}
+            </Link>
           </nav>
         </div>
 
@@ -193,6 +205,7 @@ export default function ClientNavbar({ search, onSearch, searchPlaceholder }: Cl
             { to: '/negociations', icon: 'handshake', label: t('nav.negotiations'), active: onNegociations, badge: activeNegoCount },
             { to: '/commandes', icon: 'receipt_long', label: t('nav.orders'), active: onCommandes },
             { to: '/paiements', icon: 'payments', label: tx("Paiements"), active: onPaiements },
+            { to: '/litiges', icon: 'gavel', label: tx("Litiges"), active: onLitiges },
           ] as const).map((item) => (
             <Link
               key={item.to}

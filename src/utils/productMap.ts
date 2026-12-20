@@ -34,5 +34,7 @@ export function mapApiProduct(p: ApiProduct): Product {
     badges: [],
     image: absImageUrl(p.image_url ?? p.img_url) ?? undefined,
     description: p.description,
+    ...(p.avis_count !== undefined ? { avisCount: Number(p.avis_count) || 0 } : {}),
+    ...(p.note_moyenne !== undefined ? { noteMoyenne: p.note_moyenne != null ? Number(p.note_moyenne) : null } : {}),
   };
 }

@@ -1,5 +1,5 @@
 // Historique et gestion des négociations client (édition d’offre et acceptation de contre-proposition).
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -22,7 +22,8 @@ import { negotiationApi } from '../../../services/api';
 import { absImageUrl } from '../../../utils/imageUrl';
 import { alertApiError, extractApiError, formatApiError } from '../../../utils/apiError';
 import { subscribeRealtimeRefresh } from '../../../hooks/useRealtimeNotifications';
-import { silentRefreshActive } from '../../../hooks/useRefresh';
+import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import {
   extractCounterOfferPrice,
   formatNegotiationRemaining,
@@ -45,9 +46,12 @@ export default function NegotiationsPage() {
   const history = useAppSelector((state) => state.negotiation.history);
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [isApiLoading, setIsApiLoading] = useState(true);
+  const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
-  const loadProposals = useCallback(() => {
-    if (!silentRefreshActive()) setIsApiLoading(true);
+  const loadProposals = useCallback((silent = false, background = false) => {
+    if (!silent && !silentRefreshActive()) setIsApiLoading(true);
 
     negotiationApi.getProposals()
       .then((res) => {
@@ -94,20 +98,24 @@ export default function NegotiationsPage() {
         }
       })
       .catch((err) => {
-        alertApiError(err, 'negotiations-load');
+        if (!background) alertApiError(err, 'negotiations-load');
       })
       .finally(() => setIsApiLoading(false));
-  }, [isAuthenticated, dispatch]);
+  }, [dispatch]);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
-    if (isAuthenticated) loadProposals();
-  }, [isAuthenticated, loadProposals]);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    if (isAuthenticated) loadProposals(isTick, isTick && refreshIsBackground);
+  }, [isAuthenticated, loadProposals, refreshTick, refreshIsBackground]);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     if (!isAuthenticated) return;
-    return subscribeRealtimeRefresh(['proposals'], () => loadProposals());
+    return subscribeRealtimeRefresh(['proposals'], (event) => {
+      if (event.scope === 'proposals') loadProposals(true, true);
+    });
   }, [isAuthenticated, loadProposals]);
 
   const [editModal, setEditModal] = useState<NegotiationItem | null>(null);

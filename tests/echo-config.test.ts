@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('laravel-echo', () => ({ default: class Echo {} }));
 vi.mock('pusher-js', () => ({ default: class Pusher {} }));
 
+import { apiOriginFromBase } from '../src/utils/apiBaseUrl';
 import { getApiOrigin, getReverbConfig, initEcho, isReverbEnabled, shutdownEcho } from '../src/services/realtime/echo';
 
 describe('realtime configuration', () => {
@@ -13,8 +14,9 @@ describe('realtime configuration', () => {
   });
 
   it('strips the /api suffix from the API origin', () => {
+    expect(apiOriginFromBase('http://localhost:8000/api')).toBe('http://localhost:8000');
+    expect(apiOriginFromBase()).toBe('http://localhost:8000');
     expect(getApiOrigin().endsWith('/api')).toBe(false);
-    expect(getApiOrigin()).toContain('localhost:8000');
   });
 
   it('uses the local Reverb defaults', () => {

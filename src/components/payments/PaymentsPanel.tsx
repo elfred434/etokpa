@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import toast from 'react-hot-toast';
 import { backgroundRefreshActive, silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 import MIcon from '../shared/MIcon';
 import { TableSkeleton } from '../shared/Skeleton';
 import { adminApi, ordersApi, paymentsApi } from '../../services/api';
@@ -83,11 +84,25 @@ export default function PaymentsPanel({ source, title }: { source: PaymentSource
   const [annuaire, setAnnuaire] = useState<Record<number, ClientDirectoryEntry>>({});
 
   const tick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevUsersTickRef = useRef(tick);
+  const prevRowsTickRef = useRef(tick);
+  const lastAnnuaireFetchRef = useRef(0);
   const navigate = useNavigate();
 
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     if (source !== 'all' || !isAdminRole()) return;
+    const isTick = prevUsersTickRef.current !== tick;
+    prevUsersTickRef.current = tick;
+    if (
+      isTick &&
+      refreshIsBackground &&
+      lastAnnuaireFetchRef.current > 0 &&
+      Date.now() - lastAnnuaireFetchRef.current < 180_000
+    ) {
+      return;
+    }
     let alive = true;
     type UserRow = { id?: number; nom_complet?: string; prenom?: string; nom?: string; telephone?: string | null };
     const collect = (res: unknown, map: Record<number, ClientDirectoryEntry>) => {
@@ -113,13 +128,14 @@ export default function PaymentsPanel({ source, title }: { source: PaymentSource
           collect(next, map);
         }
         setAnnuaire(map);
+        lastAnnuaireFetchRef.current = Date.now();
       } catch {
       }
     })();
     return () => {
       alive = false;
     };
-  }, [source, tick]);
+  }, [source, tick, refreshIsBackground]);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
@@ -181,8 +197,10 @@ export default function PaymentsPanel({ source, title }: { source: PaymentSource
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     let alive = true;
-    const background = backgroundRefreshActive();
-    if (!silentRefreshActive()) setLoading(true);
+    const isTick = prevRowsTickRef.current !== tick;
+    prevRowsTickRef.current = tick;
+    const background = (isTick && refreshIsBackground) || backgroundRefreshActive();
+    if (!isTick && !silentRefreshActive()) setLoading(true);
     if (!background) setErr(null);
     LOADERS[source]()
       .then((res) => {
@@ -198,7 +216,7 @@ export default function PaymentsPanel({ source, title }: { source: PaymentSource
     return () => {
       alive = false;
     };
-  }, [source, tick]);
+  }, [source, tick, refreshIsBackground]);
 
   const hasOrderSucceeded = (orderId?: number | null) =>
     Boolean(orderId && rows.some((r) => (r.order?.id ?? r.order_id) === orderId && r.statut === 'reussi'));

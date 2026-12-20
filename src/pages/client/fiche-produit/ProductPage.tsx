@@ -30,6 +30,7 @@ import { useLanguage } from '../../../context/LanguageContext';
 import { tr, tx } from '../../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
 import { useFavorites } from '../../../services/favorites/favoritesStore';
+import ProductReviewsSection, { StarRatingDisplay } from '../../../components/client/ProductReviewsSection';
 
 type TabId = 'description' | 'origine' | 'avis';
 
@@ -356,6 +357,26 @@ export default function ProductPage() {
                 <p className="mb-1 text-micro uppercase tracking-widest text-ink-3">{categoryNom}</p>
                 <h1 className="text-h1 text-ink">{product.nom}</h1>
                 <div className="mt-3 flex flex-wrap items-center gap-4">
+                  {apiProduct && apiProduct.avis_count != null && apiProduct.avis_count > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setTab('avis')}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-amber-light px-2.5 py-1 text-xs font-semibold text-amber-text hover:brightness-95 cursor-pointer"
+                    >
+                      <StarRatingDisplay value={Number(apiProduct.note_moyenne ?? 0)} size={14} />
+                      <span>{Number(apiProduct.note_moyenne ?? 0).toFixed(1)}</span>
+                      <span className="opacity-80">({apiProduct.avis_count} {tr('avis', 'reviews')})</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setTab('avis')}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-ink-3 hover:text-primary cursor-pointer"
+                    >
+                      <MIcon name="star_border" className="text-[15px]" />
+                      <span>{tr('Aucun avis', 'No reviews')}</span>
+                    </button>
+                  )}
                   {apiProduct && apiProduct.stock != null && Number(apiProduct.stock) > 0 && (
                     <span className="text-micro text-ink-2">Stock : {apiProduct.stock} unité(s)</span>
                   )}
@@ -640,7 +661,12 @@ export default function ProductPage() {
                 [
                   ['description', 'Description'],
                   ['origine', tx("Origine & Qualité")],
-                  ['avis', tx("Avis")],
+                  [
+                    'avis',
+                    apiProduct?.avis_count != null && apiProduct.avis_count > 0
+                      ? `${tx("Avis")} (${apiProduct.avis_count})`
+                      : tx("Avis"),
+                  ],
                 ] as [TabId, string][]
               ).map(([id, label]) => (
                 <button
@@ -695,13 +721,13 @@ export default function ProductPage() {
             )}
 
             {tab === 'avis' && (
-              <div className="flex flex-col gap-4 p-4 md:p-8">
-                <EmptyState
-                  icon={<MIcon name="mode_comment" className="text-4xl text-primary" />}
-                  title={tx("Aucun avis pour le moment")}
-                  description={tx("Le système d’avis clients arrive prochainement. Vos retours après livraison nous aident à faire progresser le marché.")}
-                />
-              </div>
+              <ProductReviewsSection
+                productId={product.id}
+                avisCount={apiProduct?.avis_count}
+                noteMoyenne={apiProduct?.note_moyenne}
+                refreshTick={refreshTick}
+                onSummaryUpdated={() => setReloadKey((k) => k + 1)}
+              />
             )}
           </section>
         </div>

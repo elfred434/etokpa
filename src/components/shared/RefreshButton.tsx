@@ -2,9 +2,9 @@
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
 import MIcon from './MIcon';
-import { tx } from '../../i18n/tx';
+import { tr, tx } from '../../i18n/tx';
 import { AUTO_REFRESH_MS, useRefreshState } from '../../hooks/useRefresh';
-import { requestRefresh } from '../../services/refresh/refreshBus';
+import { refreshState, requestRefresh } from '../../services/refresh/refreshBus';
 
 interface RefreshButtonProps {
   withLabel?: boolean;
@@ -22,7 +22,7 @@ function heureCourte(ts: number): string {
 
 // Composant React RefreshButton : prépare l’état et affiche son interface.
 export default function RefreshButton({ withLabel = false, className = '' }: RefreshButtonProps) {
-  const { busy, lastRefreshAt } = useRefreshState();
+  const { manualBusy, lastRefreshAt } = useRefreshState();
 
   const libelle = tx('Actualiser');
   const secondes = Math.round(AUTO_REFRESH_MS / 1000);
@@ -35,9 +35,23 @@ export default function RefreshButton({ withLabel = false, className = '' }: Ref
 
   // Gère l’action utilisateur Click.
   const onClick = () => {
-    if (busy) return;
+    if (manualBusy) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      toast.error(
+        tr('Connexion réseau indisponible. Impossible d’actualiser.', 'Network connection unavailable. Unable to refresh.'),
+        { id: 'tokpa-refresh-done' },
+      );
+      return;
+    }
     void requestRefresh('manual').then(() => {
-      toast.success(tx('Informations actualisées.'), { id: 'tokpa-refresh-done' });
+      if (refreshState().hadError) {
+        toast.error(
+          tr('Impossible d’actualiser certaines informations.', 'Unable to refresh some information.'),
+          { id: 'tokpa-refresh-done' },
+        );
+      } else {
+        toast.success(tx('Informations actualisées.'), { id: 'tokpa-refresh-done' });
+      }
     });
   };
 
@@ -46,10 +60,10 @@ export default function RefreshButton({ withLabel = false, className = '' }: Ref
     <button
       type="button"
       onClick={onClick}
-      disabled={busy}
-      aria-busy={busy}
+      disabled={manualBusy}
+      aria-busy={manualBusy}
       title={titre}
-      aria-label={busy ? tx('Actualisation en cours…') : libelle}
+      aria-label={manualBusy ? tx('Actualisation en cours…') : libelle}
       data-testid="refresh-button"
       className={clsx(
         'inline-flex items-center gap-1 rounded-full transition-transform active:scale-95 disabled:opacity-70',
@@ -59,7 +73,7 @@ export default function RefreshButton({ withLabel = false, className = '' }: Ref
         className,
       )}
     >
-      <MIcon name="refresh" className={clsx('text-[20px]', busy && 'animate-spin')} />
+      <MIcon name="refresh" className={clsx('text-[20px]', manualBusy && 'animate-spin')} />
       {withLabel && <span className="hidden sm:inline">{libelle}</span>}
     </button>
   );

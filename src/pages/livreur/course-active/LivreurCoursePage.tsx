@@ -17,6 +17,7 @@ import { currentUserName } from '../../../routes/authGuard';
 import { dateHeure, destination, fetchDeliveries, isDeliveryAccepted, statutLabel, tokRef, type LivreurOrder } from '../livreurData';
 import { useLanguage } from '../../../context/LanguageContext';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import { tr, tx } from '../../../i18n/tx';
 import { orderLineName } from '../../../utils/orderLine';
 import { buildOrganicMapsUrl, DANTOKPA_COORDS, extractZoneBoundsFromGeo } from '../../../utils/beninMap';
@@ -35,6 +36,8 @@ export default function LivreurCoursePage() {
   const [err, setErr] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
   const [busy, setBusy] = useState(false);
   const [coords, setCoords] = useState<[number, number] | null>(null);
   const [gps, setGps] = useState<GpsState>('off');
@@ -45,15 +48,25 @@ export default function LivreurCoursePage() {
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setDeliveries(null);
-    setErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) setDeliveries(null);
+    if (!isBackground) setErr(null);
     fetchDeliveries()
-      .then((l) => alive && setDeliveries(l))
-      .catch((e) => alive && setErr(alertApiError(e, 'livreur-load')));
+      .then((l) => {
+        if (!alive) return;
+        setDeliveries(l);
+        setErr(null);
+      })
+      .catch((e) => {
+        if (!alive || isBackground) return;
+        setErr(alertApiError(e, 'livreur-load'));
+      });
     return () => {
       alive = false;
     };
-  }, [reloadKey, refreshTick]);
+  }, [reloadKey, refreshTick, refreshIsBackground]);
 
   const order: LivreurOrder | null = deliveries
     ? (commande ? deliveries.find((o) => Number(o.id) === Number(commande)) : (deliveries.find((o) => o.statut === 'en_livraison') ?? deliveries[0])) ?? null

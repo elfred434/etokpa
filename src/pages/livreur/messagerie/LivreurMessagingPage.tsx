@@ -1,5 +1,5 @@
 // Messagerie du livreur pour échanger avec le client sur une commande en cours.
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearch } from '@tanstack/react-router';
 import LivreurLayout from '../../../components/layout/livreur/LivreurLayout';
 import MIcon from '../../../components/shared/MIcon';
@@ -7,6 +7,7 @@ import { SkeletonBlock } from '../../../components/shared/Skeleton';
 import { isConversationClosed, type ConversationItem } from '../../../services/api/chat';
 import { livreurApi } from '../../../services/api/livreur';
 import { useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import { subscribeRealtimeRefresh } from '../../../hooks/useRealtimeNotifications';
 import { windowEcho } from '../../../services/realtime/echo';
 import { currentUserId } from '../../../routes/authGuard';
@@ -64,6 +65,7 @@ function timeLabel(value?: string): string {
 export default function LivreurMessagingPage() {
   const { commande: commandeRecherche } = useSearch({ from: '/livreur/messagerie' });
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
   const userId = currentUserId();
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
@@ -73,18 +75,23 @@ export default function LivreurMessagingPage() {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const prevTickRef = useRef(refreshTick);
+  const prevConvIdRef = useRef<number | null>(null);
 
-  const loadConversations = useCallback(async () => {
+  const loadConversations = useCallback(async (silent = false) => {
     if (!userId) {
       setLoadingConversations(false);
       return;
     }
-    setLoadingConversations(true);
-    setProblem(null);
+    if (!silent) {
+      setLoadingConversations(true);
+      setProblem(null);
+    }
     try {
       const response = await livreurApi.getConversations();
       const list = rowsFrom(response) as unknown as ConversationItem[];
       setConversations(list);
+      setProblem(null);
       setActiveConversationId((previous) => {
         if (commandeRecherche) {
           const requested = list.find((conversation) => Number(conversation.order_id) === Number(commandeRecherche));
@@ -94,29 +101,44 @@ export default function LivreurMessagingPage() {
         return list[0] ? Number(list[0].id) : null;
       });
     } catch (error) {
-      setProblem(formatApiError(extractApiError(error)));
+      if (!silent) {
+        setProblem(formatApiError(extractApiError(error)));
+      }
     } finally {
-      setLoadingConversations(false);
+      if (!silent) {
+        setLoadingConversations(false);
+      }
     }
   }, [commandeRecherche, userId]);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
-    void loadConversations();
-    return subscribeRealtimeRefresh(['orders'], (event) => {
-      if (event.scope === 'orders') void loadConversations();
-    });
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    void loadConversations(isTick);
   }, [loadConversations, refreshTick]);
+
+  // Abonne la messagerie aux événements temps réel sans ré-écouter à chaque tick.
+  useEffect(() => {
+    return subscribeRealtimeRefresh(['orders'], (event) => {
+      if (event.scope === 'orders') void loadConversations(true);
+    });
+  }, [loadConversations]);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     if (!activeConversationId) {
+      prevConvIdRef.current = null;
       setMessages([]);
       return;
     }
+    const convChanged = prevConvIdRef.current !== activeConversationId;
+    prevConvIdRef.current = activeConversationId;
     let alive = true;
-    setLoadingMessages(true);
-    setMessages([]);
+    if (convChanged) {
+      setLoadingMessages(true);
+      setMessages([]);
+    }
     livreurApi
       .getMessages(activeConversationId)
       .then((response) => {
@@ -125,13 +147,17 @@ export default function LivreurMessagingPage() {
       })
       .catch((error) => {
         if (!alive) return;
-        setProblem(formatApiError(extractApiError(error)));
+        if (convChanged || !refreshIsBackground) {
+          setProblem(formatApiError(extractApiError(error)));
+        }
       })
-      .finally(() => alive && setLoadingMessages(false));
+      .finally(() => {
+        if (alive && convChanged) setLoadingMessages(false);
+      });
     return () => {
       alive = false;
     };
-  }, [activeConversationId, refreshTick]);
+  }, [activeConversationId, refreshTick, refreshIsBackground]);
 
   // Abonne le composant au canal temps réel Reverb et nettoie l’écoute au démontage.
   useEffect(() => {

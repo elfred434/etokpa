@@ -21,6 +21,8 @@ export interface ApiProduct {
   image_url?: string | null;
   stock?: number | null;
   disponible: boolean;
+  avis_count?: number;
+  note_moyenne?: number | null;
   categorie?: {
     id: number;
     nom: string;

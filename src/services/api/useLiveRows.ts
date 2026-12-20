@@ -4,7 +4,7 @@ import type { MouseEvent } from 'react';
 import { invokeDesign } from '../../utils/designRuntime';
 import { unwrap, listOf } from './unwrap';
 import { extractApiError, formatApiError } from '../../utils/apiError';
-import { backgroundRefreshActive, onGlobalRefresh, silentRefreshActive } from '../refresh/refreshBus';
+import { backgroundRefreshActive, markRefreshError, onGlobalRefresh, silentRefreshActive } from '../refresh/refreshBus';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -13,9 +13,19 @@ export function useLiveRows(fetcher: () => Promise<unknown>, deps: unknown[] = [
   const [rows, setRows] = useState<any[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const aliveRef = useRef(true);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
   // Helper reload : réalise le traitement métier associé.
   const reload = (): Promise<void> => {
+    const seq = ++requestSeqRef.current;
     const silent = silentRefreshActive();
     const background = backgroundRefreshActive();
     if (!silent) {
@@ -24,13 +34,17 @@ export function useLiveRows(fetcher: () => Promise<unknown>, deps: unknown[] = [
     }
     return fetcher()
       .then((r) => {
+        if (!aliveRef.current || seq !== requestSeqRef.current) return;
         setRows(listOf(unwrap(r)));
         setErr(null);
       })
       .catch((e) => {
+        markRefreshError();
+        if (!aliveRef.current || seq !== requestSeqRef.current) return;
         if (!background) setErr(formatApiError(extractApiError(e)));
       })
       .finally(() => {
+        if (!aliveRef.current || seq !== requestSeqRef.current) return;
         if (!silent) setLoading(false);
       });
   };
@@ -38,12 +52,22 @@ export function useLiveRows(fetcher: () => Promise<unknown>, deps: unknown[] = [
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     let alive = true;
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setErr(null);
     fetcher()
-      .then((r) => alive && setRows(listOf(unwrap(r))))
-      .catch((e) => alive && setErr(formatApiError(extractApiError(e))))
-      .finally(() => alive && setLoading(false));
+      .then((r) => {
+        if (!alive || !aliveRef.current || seq !== requestSeqRef.current) return;
+        setRows(listOf(unwrap(r)));
+      })
+      .catch((e) => {
+        if (!alive || !aliveRef.current || seq !== requestSeqRef.current) return;
+        setErr(formatApiError(extractApiError(e)));
+      })
+      .finally(() => {
+        if (!alive || !aliveRef.current || seq !== requestSeqRef.current) return;
+        setLoading(false);
+      });
     return () => {
       alive = false;
     };

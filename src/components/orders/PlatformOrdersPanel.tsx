@@ -1,5 +1,5 @@
 // Tableau paginé et filtrable des commandes partagé entre Admin et Manager.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Pagination from '../shared/Pagination';
 import { TableSkeleton } from '../shared/Skeleton';
 import { ModalShell, BandeauFiche, FicheCard, LigneFiche, BoutonFermer } from '../shared/ModalShell';
@@ -13,6 +13,7 @@ import { orderLineGivenName, orderLineName, orderLineProductId } from '../../uti
 import { useLanguage } from '../../context/LanguageContext';
 import { tx } from '../../i18n/tx';
 import { backgroundRefreshActive, silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -137,6 +138,8 @@ export default function PlatformOrdersPanel({ source, title, hint, reloadKey = 0
   const [selected, setSelected] = useState<PlatformOrder | null>(null);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
@@ -198,8 +201,10 @@ export default function PlatformOrdersPanel({ source, title, hint, reloadKey = 0
   useEffect(() => {
     if (filterMode) return;
     let alive = true;
-    const background = backgroundRefreshActive();
-    if (!silentRefreshActive()) setLoading(true);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const background = (isTick && refreshIsBackground) || backgroundRefreshActive();
+    if (!isTick && !silentRefreshActive()) setLoading(true);
     if (!background) setErr(null);
     const params = {
       page,
@@ -223,7 +228,7 @@ export default function PlatformOrdersPanel({ source, title, hint, reloadKey = 0
       })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [source, statut, zoneId, page, reloadKey, refreshTick, filterMode]);
+  }, [source, statut, zoneId, page, reloadKey, refreshTick, refreshIsBackground, filterMode]);
 
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {

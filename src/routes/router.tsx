@@ -21,6 +21,7 @@ import OrderTrackingPage from '../pages/client/commandes/OrderTrackingPage';
 import OrdersListPage from '../pages/client/commandes/OrdersListPage';
 import PaymentsPage from '../pages/client/paiements/PaymentsPage';
 import MessagingPage from '../pages/client/messagerie/MessagingPage';
+import ClientLitigesPage from '../pages/client/litiges/ClientLitigesPage';
 import AdminCatalogPage from '../pages/admin/AdminCatalogPage';
 import AdminPacksPage from '../pages/admin/AdminPacksPage';
 import AdminCategoriesPage from '../pages/admin/AdminCategoriesPage';
@@ -32,6 +33,7 @@ import AdminUsersPage from '../pages/admin/AdminUsersPage';
 import AdminUserDetailPage from '../pages/admin/AdminUserDetailPage';
 import AdminLivreursPage from '../pages/admin/AdminLivreursPage';
 import AdminValidationsPage from '../pages/admin/AdminValidationsPage';
+import AdminLitigesPage from '../pages/admin/AdminLitigesPage';
 import AdminLogsPage from '../pages/admin/AdminLogsPage';
 import AdminParametresPage from '../pages/admin/AdminParametresPage';
 import AdminSystemePage from '../pages/admin/AdminSystemePage';
@@ -50,6 +52,7 @@ import LivreurCoursePage from '../pages/livreur/course-active/LivreurCoursePage'
 import LivreurMessagingPage from '../pages/livreur/messagerie/LivreurMessagingPage';
 import LivreurRecapPage from '../pages/livreur/recap-fin-course/LivreurRecapPage';
 import LivreurHistoryPage from '../pages/livreur/historique-livraisons/LivreurHistoryPage';
+import LivreurLitigesPage from '../pages/livreur/litiges/LivreurLitigesPage';
 import LivreurSettingsPage from '../pages/livreur/parametres/LivreurSettingsPage';
 import ParametresPage from '../pages/client/parametres/ParametresPage';
 import NotFoundPage from '../pages/NotFoundPage';
@@ -219,6 +222,7 @@ const commandeSearch = (search: Record<string, unknown>): { commande?: number } 
 };
 const ordersListRoute = createRoute({ getParentRoute: () => rootRoute, path: '/commandes', component: OrdersListPage });
 const paymentsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/paiements', component: PaymentsPage });
+const clientLitigesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/litiges', component: ClientLitigesPage, validateSearch: commandeSearch });
 const messagingRoute = createRoute({ getParentRoute: () => rootRoute, path: '/messagerie', component: MessagingPage, validateSearch: commandeSearch });
 const adminCatalogueRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/catalogue', component: AdminCatalogPage });
 const adminPacksRoute = createRoute({
@@ -267,6 +271,7 @@ const adminUserDetailPageRoute = createRoute({
 });
 const adminLivreursPageRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/livreurs', component: AdminLivreursPage });
 const adminValidationsPageRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/validations', component: AdminValidationsPage });
+const adminLitigesPageRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/litiges', component: AdminLitigesPage });
 const adminLogsPageRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/logs', component: AdminLogsPage });
 const adminParametresPageRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/parametres', component: AdminParametresPage });
 const adminSystemePageRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/systeme', component: AdminSystemePage });
@@ -286,6 +291,7 @@ const livreurCourseRoute = createRoute({ getParentRoute: () => rootRoute, path: 
 const livreurMessagingRoute = createRoute({ getParentRoute: () => rootRoute, path: '/livreur/messagerie', component: LivreurMessagingPage, validateSearch: commandeSearch });
 const livreurRecapRoute = createRoute({ getParentRoute: () => rootRoute, path: '/livreur/recapitulatif', component: LivreurRecapPage, validateSearch: commandeSearch });
 const livreurHistoriqueRoute = createRoute({ getParentRoute: () => rootRoute, path: '/livreur/historique', component: LivreurHistoryPage });
+const livreurLitigesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/livreur/litiges', component: LivreurLitigesPage });
 const livreurParametresRoute = createRoute({ getParentRoute: () => rootRoute, path: '/livreur/parametres', component: LivreurSettingsPage });
 
 const routeTree = rootRoute.addChildren([
@@ -307,6 +313,7 @@ const routeTree = rootRoute.addChildren([
   negociationsRoute,
   ordersListRoute,
   paymentsRoute,
+  clientLitigesRoute,
   orderTrackingRoute,
   messagingRoute,
   adminDashboardRoute,
@@ -320,6 +327,7 @@ const routeTree = rootRoute.addChildren([
   adminUserDetailPageRoute,
   adminLivreursPageRoute,
   adminValidationsPageRoute,
+  adminLitigesPageRoute,
   adminLogsPageRoute,
   adminParametresPageRoute,
   adminSystemePageRoute,
@@ -338,6 +346,7 @@ const routeTree = rootRoute.addChildren([
   livreurMessagingRoute,
   livreurRecapRoute,
   livreurHistoriqueRoute,
+  livreurLitigesRoute,
   livreurParametresRoute,
 ]);
 

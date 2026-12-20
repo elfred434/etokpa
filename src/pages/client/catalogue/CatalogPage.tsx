@@ -14,6 +14,7 @@ import { useAppDispatch } from '../../../hooks/useStore';
 import { add } from '../../../store/slices/cart/cartSlice';
 import type { CategoryId, Product } from '../../../types/models';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import { catalogApi, type ApiBundle, type ApiCategory, type ApiProduct } from '../../../services/api';
 import { absImageUrl } from '../../../utils/imageUrl';
 import { categoryKind, type CategoryKind } from '../../../utils/categoryKind';
@@ -71,6 +72,8 @@ interface CatalogProduct {
   isPack?: boolean;
   packId?: number;
   image?: string | null;
+  avisCount?: number;
+  noteMoyenne?: number | null;
 }
 
 const DEFAULT_PER_PAGE = 12;
@@ -120,6 +123,8 @@ const mapApiProduct = (p: ApiProduct): CatalogProduct => {
     catRawId: p.categorie?.id,
     catNom: p.categorie?.nom,
     image: absImageUrl(p.image_url ?? p.img_url),
+    avisCount: p.avis_count != null ? Number(p.avis_count) : 0,
+    noteMoyenne: p.note_moyenne != null ? Number(p.note_moyenne) : null,
   };
 };
 
@@ -161,10 +166,24 @@ export default function CatalogPage() {
   const [productsError, setProductsError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const tick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const lastCatalogFetchAtRef = useRef<number>(0);
+  const lastReloadFromTickRef = useRef<{ silent: boolean; background: boolean }>({
+    silent: false,
+    background: false,
+  });
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
-    if (tick > 0) setReloadKey((k) => k + 1);
-  }, [tick]);
+    if (tick === 0) return;
+    const withinCooldown =
+      refreshIsBackground &&
+      productsList.length > 0 &&
+      !productsError &&
+      Date.now() - lastCatalogFetchAtRef.current < 180_000;
+    if (withinCooldown) return;
+    lastReloadFromTickRef.current = { silent: true, background: refreshIsBackground };
+    setReloadKey((k) => k + 1);
+  }, [tick, refreshIsBackground, productsList.length, productsError]);
   const [search, setSearch] = useState(q);
   const [cat, setCat] = useState<CatFilter>(() => parseCat(catParam));
   const [maxPrice, setMaxPrice] = useState<number | null>(null);
@@ -246,8 +265,10 @@ export default function CatalogPage() {
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setApiPacks(null);
-    setPacksError(null);
+    const isSilent = reloadKey > 0 && (lastReloadFromTickRef.current.silent || silentRefreshActive());
+    const isBackground = reloadKey > 0 && lastReloadFromTickRef.current.background;
+    if (!isSilent) setApiPacks(null);
+    if (!isBackground) setPacksError(null);
     catalogApi
       .getBundles()
       .then((res) => {
@@ -282,7 +303,7 @@ export default function CatalogPage() {
         );
       })
       .catch((err) => {
-        if (!alive) return;
+        if (!alive || isBackground) return;
         setPacksError(alertApiError(err, 'catalog-packs'));
       });
     return () => {
@@ -325,7 +346,9 @@ export default function CatalogPage() {
   // Charge progressivement l’ensemble des pages produits (> 1000 produits supportés sans plafond à 10 pages).
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setProductsLoading(true);
+    const isSilent = reloadKey > 0 && (lastReloadFromTickRef.current.silent || silentRefreshActive());
+    const isBackground = reloadKey > 0 && lastReloadFromTickRef.current.background;
+    if (!isSilent) setProductsLoading(true);
     setLoadingMore(false);
     setLoadedProgress(null);
 
@@ -345,13 +368,17 @@ export default function CatalogPage() {
         const lastPage = Math.min(reportedLast, MAX_CATALOG_PAGES);
         const reportedTotal = Math.max(acc.length, Number(firstRes?.meta?.total ?? firstRes?.total ?? acc.length));
 
-        setProductsList(acc.map(mapApiProduct));
-        setProductsError(null);
-        setProductsLoading(false);
+        if (!isSilent || lastPage === 1) {
+          setProductsList(acc.map(mapApiProduct));
+          setProductsError(null);
+          setProductsLoading(false);
+        }
 
         if (lastPage > 1) {
-          setLoadingMore(true);
-          setLoadedProgress({ loaded: acc.length, total: reportedTotal });
+          if (!isSilent) {
+            setLoadingMore(true);
+            setLoadedProgress({ loaded: acc.length, total: reportedTotal });
+          }
 
           for (let start = 2; start <= lastPage; start += PAGE_BATCH_SIZE) {
             const batchPages: number[] = [];
@@ -375,11 +402,18 @@ export default function CatalogPage() {
               acc.push(...chunk);
             }
 
+            if (!isSilent) {
+              setProductsList(acc.map(mapApiProduct));
+              setLoadedProgress({
+                loaded: acc.length,
+                total: Math.max(reportedTotal, acc.length),
+              });
+            }
+          }
+
+          if (isSilent && alive) {
             setProductsList(acc.map(mapApiProduct));
-            setLoadedProgress({
-              loaded: acc.length,
-              total: Math.max(reportedTotal, acc.length),
-            });
+            setProductsError(null);
           }
 
           if (alive) {
@@ -387,9 +421,12 @@ export default function CatalogPage() {
             setLoadedProgress(null);
           }
         }
+        if (alive) lastCatalogFetchAtRef.current = Date.now();
       } catch (err) {
         if (!alive) return;
-        setProductsError(alertApiError(err, 'catalog-products'));
+        if (!isBackground) {
+          setProductsError(alertApiError(err, 'catalog-products'));
+        }
         setLoadingMore(false);
         setLoadedProgress(null);
       } finally {
@@ -973,6 +1010,13 @@ export default function CatalogPage() {
                   <div className="p-md">
                     <h4 className="line-clamp-1 text-label font-semibold text-ink">{p.nom}</h4>
                     <p className="mt-1 text-ink-2">{p.meta}</p>
+                    {!p.isPack && (p.avisCount ?? 0) > 0 && (
+                      <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-amber-light px-2 py-0.5 text-[11px] font-semibold text-amber-text">
+                        <MIcon name="star" className="text-[13px]" style={{ fontVariationSettings: "'FILL' 1" }} />
+                        <span>{Number(p.noteMoyenne ?? 0).toFixed(1)}</span>
+                        <span className="opacity-80">({p.avisCount})</span>
+                      </div>
+                    )}
                     <div className="mt-4 flex items-center justify-between">
                       <div>
                         <span className="font-price text-price text-primary">{p.prixLabel}</span>
@@ -1028,6 +1072,12 @@ export default function CatalogPage() {
                       <p className="mt-0.5 text-xs text-ink-2">{p.meta}</p>
 
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {!p.isPack && (p.avisCount ?? 0) > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-light px-2 py-0.5 text-[10px] font-bold text-amber-text">
+                            <MIcon name="star" className="text-[12px]" style={{ fontVariationSettings: "'FILL' 1" }} />
+                            {Number(p.noteMoyenne ?? 0).toFixed(1)} ({p.avisCount})
+                          </span>
+                        )}
                         {p.stock === 'available' && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-success-light px-2 py-0.5 text-[10px] font-bold text-success-dark">
                             <span className="h-1.5 w-1.5 rounded-full bg-success" /> {tx("Disponible")}

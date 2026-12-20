@@ -15,6 +15,7 @@ import { useLanguage } from '../../../context/LanguageContext';
 import { useAuthGuard } from '../../../hooks/useAuthGuard';
 import { subscribeRealtimeRefresh } from '../../../hooks/useRealtimeNotifications';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import { catalogApi, ordersApi, paymentsApi } from '../../../services/api';
 import { landmarksApi } from '../../../services/api/landmarks';
 import { extractOrdersPage, isOwnOrder, parseOrderIdParam } from '../../../utils/ownOrder';
@@ -84,6 +85,7 @@ export default function OrderTrackingPage() {
   const navigate = useNavigate();
   const search = useSearch({ from: '/commandes/suivi' }) as unknown as { order?: unknown; simu?: string };
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
 
   const requestedOrderId = parseOrderIdParam(search.order);
   const hasInvalidOrderParam =
@@ -107,6 +109,7 @@ export default function OrderTrackingPage() {
   const [paying, setPaying] = useState(false);
   const payLock = useRef(false);
   const prevSelectedIdRef = useRef<number | null>(requestedOrderId);
+  const prevDetailTickRef = useRef<number>(refreshTick);
   const ordersPage1Ref = useRef<{
     tick: number;
     promise: Promise<{ list: ApiOrder[]; lastPage: number; error: unknown | null }>;
@@ -205,13 +208,15 @@ export default function OrderTrackingPage() {
 
     const isNewSelection = prevSelectedIdRef.current !== selectedId;
     prevSelectedIdRef.current = selectedId;
+    const isTickRefresh = prevDetailTickRef.current !== refreshTick;
+    prevDetailTickRef.current = refreshTick;
 
     if (!isNewSelection && deniedOrderId === selectedId) {
       return;
     }
 
     let alive = true;
-    const silent = !isNewSelection && silentRefreshActive() && verifiedOrderId === selectedId;
+    const silent = !isNewSelection && (isTickRefresh || silentRefreshActive()) && verifiedOrderId === selectedId;
     if (!silent) {
       setOrder(null);
       setTracking(null);
@@ -229,7 +234,7 @@ export default function OrderTrackingPage() {
           const page1 = await page1Holder.promise;
           if (!alive) return;
           if (page1.error) {
-            if (!silent) {
+            if (!silent && !(isTickRefresh && refreshIsBackground)) {
               setDetailError(alertApiError(page1.error, 'tracking-orders'));
             }
             setDetailLoading(false);
@@ -678,6 +683,18 @@ export default function OrderTrackingPage() {
                       {isFr ? tx("Contacter le support") : 'Contact support'}
                     </Link>
                   </div>
+                  {isDelivered && order.livreur?.id != null && (
+                    <div className="mb-sm flex justify-end">
+                      <Link
+                        to="/litiges"
+                        search={{ commande: order.id }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber bg-amber-light px-3 py-1.5 text-xs font-bold text-amber-text hover:brightness-95"
+                      >
+                        <MIcon name="gavel" className="text-[15px]" />
+                        {tr('Signaler un litige', 'Report dispute')}
+                      </Link>
+                    </div>
+                  )}
                   <div className="flex justify-between text-body">
                     <span className="text-text-secondary">
                       {articlesCount} {isFr ? 'article(s)' : 'item(s)'}

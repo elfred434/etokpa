@@ -6,6 +6,7 @@ import { rememberSessionUser } from '../routes/authGuard';
 import { authApi } from '../services/api/auth';
 import { catalogApi } from '../services/api/catalog';
 import { windowEcho } from '../services/realtime/echo';
+import { markRealtimeRefresh } from '../services/refresh/refreshBus';
 import { assignedOrderId, deliveryAssignmentToastMessage } from '../utils/notificationText';
 import { extractCounterOfferPrice } from '../utils/negotiationCounter';
 
@@ -16,6 +17,9 @@ export interface RealtimeRefreshEvent {
 
 // Helper emitRealtimeRefresh : réalise le traitement métier associé.
 export function emitRealtimeRefresh(event: RealtimeRefreshEvent): void {
+  if (event.scope !== 'all') {
+    markRealtimeRefresh();
+  }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent<RealtimeRefreshEvent>('tokpa:realtime-refresh', { detail: event }));
   }

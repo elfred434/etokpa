@@ -24,6 +24,10 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => mocks.navigate,
   useSearch: () => ({}),
   useParams: () => ({ productId: '10' }),
+  useRouterState: ({ select }: { select?: (s: { location: { pathname: string; search: Record<string, unknown> } }) => unknown }) => {
+    const state = { location: { pathname: '/produit/10', search: {} } };
+    return select ? select(state) : state;
+  },
 }));
 vi.mock('../src/services/api', () => ({
   managerApi: {
@@ -169,8 +173,8 @@ describe('Audit recette fixes', () => {
     expect(screen.getByText('#102')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Date de début'), { target: { value: '2026-11-14' } });
+    expect(await screen.findByText('#102')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('#101')).toBeNull());
-    expect(screen.getByText('#102')).toBeTruthy();
   });
 
   it('filters client orders across pages by status and exports UTF-8 CSV (TOK-15-01 / TOK-18-03)', async () => {

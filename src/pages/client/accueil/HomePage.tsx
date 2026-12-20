@@ -1,5 +1,5 @@
 // Page d’accueil client présentant les catégories, produits vedettes, packs et recherche rapide.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import toast from 'react-hot-toast';
 import ClientNavbar from '../../../components/layout/client/ClientNavbar';
@@ -20,6 +20,7 @@ import { categoryKind, type CategoryKind } from '../../../utils/categoryKind';
 import { alertApiError, apiErrorStatus } from '../../../utils/apiError';
 import { tx } from '../../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 
 const HOME_KIND_ICON: Record<CategoryKind, string> = {
   vegetable: 'potted_plant',
@@ -54,14 +55,22 @@ export default function HomePage() {
   const [negoProduct, setNegoProduct] = useState<SelectionItem | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevSelTickRef = useRef(refreshTick);
+  const prevCatsTickRef = useRef(refreshTick);
   const retry = () => setReloadKey((k) => k + 1);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setSelLoading(true);
-    setSelError(null);
-    setNeedsLogin(false);
+    const isTick = prevSelTickRef.current !== refreshTick;
+    prevSelTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) setSelLoading(true);
+    if (!isBackground) {
+      setSelError(null);
+      setNeedsLogin(false);
+    }
     catalogApi
       .getProducts({ per_page: 12 })
       .then((res) => {
@@ -80,12 +89,13 @@ export default function HomePage() {
             badge: p.stock != null && Number(p.stock) <= 5 ? tx("Stock Limité") : tx("Disponible"),
           }));
         setSelection(items.slice(0, 4));
+        setSelError(null);
         const nego = items.find((it) => it.prixMinimum > 0 && it.prixMinimum < it.prix) ?? null;
         setNegoProduct(nego);
         if (nego) setOffre((current) => current || String(Math.max(nego.prixMinimum, Math.round(nego.prix * 0.9))));
       })
       .catch((err) => {
-        if (!alive) return;
+        if (!alive || isBackground) return;
         if (apiErrorStatus(err) === 401) setNeedsLogin(true);
         else setSelError(alertApiError(err, 'home-api'));
       })
@@ -95,7 +105,7 @@ export default function HomePage() {
     return () => {
       alive = false;
     };
-  }, [reloadKey, refreshTick]);
+  }, [reloadKey, refreshTick, refreshIsBackground]);
 
   const [apiCats, setApiCats] = useState<ApiCategory[] | null>(null);
   const [catsError, setCatsError] = useState<string | null>(null);
@@ -103,24 +113,32 @@ export default function HomePage() {
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
     let alive = true;
-    if (!silentRefreshActive()) setApiCats(null);
-    setCatsError(null);
-    setCatsNeedLogin(false);
+    const isTick = prevCatsTickRef.current !== refreshTick;
+    prevCatsTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) setApiCats(null);
+    if (!isBackground) {
+      setCatsError(null);
+      setCatsNeedLogin(false);
+    }
     catalogApi
       .getCategories()
       .then((res) => {
         const list: ApiCategory[] = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
-        if (alive) setApiCats(list);
+        if (alive) {
+          setApiCats(list);
+          setCatsError(null);
+        }
       })
       .catch((err) => {
-        if (!alive) return;
+        if (!alive || isBackground) return;
         if (apiErrorStatus(err) === 401) setCatsNeedLogin(true);
         else setCatsError(alertApiError(err, 'home-api'));
       });
     return () => {
       alive = false;
     };
-  }, [reloadKey, refreshTick]);
+  }, [reloadKey, refreshTick, refreshIsBackground]);
 
   // Valide et transmet l’action sendOffer.
   const sendOffer = () => {

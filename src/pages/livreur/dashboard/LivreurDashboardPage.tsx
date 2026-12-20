@@ -1,5 +1,5 @@
 // Tableau de bord du livreur affichant les courses assignées et les statistiques du jour.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import LivreurLayout from '../../../components/layout/livreur/LivreurLayout';
 import MIcon from '../../../components/shared/MIcon';
@@ -12,6 +12,7 @@ import { currentUserName, initialsOf } from '../../../routes/authGuard';
 import { useLanguage } from '../../../context/LanguageContext';
 import { tr, tx } from '../../../i18n/tx';
 import { useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 
 import LivreurDecisionButtons from '../LivreurDecisionButtons';
 import {
@@ -42,35 +43,56 @@ export default function LivreurDashboardPage() {
   const [profile, setProfile] = useState<LivreurProfile | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const refreshTick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(refreshTick);
   const retry = () => setReloadKey((k) => k + 1);
 
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     let alive = true;
-    setDelivErr(null);
-    setHistErr(null);
+    const isTick = prevTickRef.current !== refreshTick;
+    prevTickRef.current = refreshTick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isBackground) {
+      setDelivErr(null);
+      setHistErr(null);
+    }
     fetchDeliveries()
-      .then((l) => alive && setDeliveries(l))
-      .catch((e) => alive && setDelivErr(alertApiError(e, 'livreur-load')));
+      .then((l) => {
+        if (!alive) return;
+        setDeliveries(l);
+        setDelivErr(null);
+      })
+      .catch((e) => {
+        if (!alive || isBackground) return;
+        setDelivErr(alertApiError(e, 'livreur-load'));
+      });
     authApi
       .getDashboard()
       .then((d) => alive && setDash({ commandes: Number(d?.commandes ?? 0), en_cours: Number(d?.en_cours ?? 0) }))
-      .catch((e) => alive && alertApiError(e, 'livreur-load'));
+      .catch((e) => {
+        if (!alive || isBackground) return;
+        alertApiError(e, 'livreur-load');
+      });
     livreurApi
       .getHistory(1)
       .then((res: { meta?: { total?: number } }) => {
         if (!alive) return;
         setRecent(listOf(res).map(unwrapOrder).slice(0, 5));
         setHistTotal(Number(res?.meta?.total ?? 0));
+        setHistErr(null);
       })
-      .catch((e) => alive && setHistErr(alertApiError(e, 'livreur-load')));
+      .catch((e) => {
+        if (!alive || isBackground) return;
+        setHistErr(alertApiError(e, 'livreur-load'));
+      });
     fetchLivreurProfile(true)
       .then((p) => alive && setProfile(p))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [reloadKey, refreshTick]);
+  }, [reloadKey, refreshTick, refreshIsBackground]);
 
   const active = deliveries?.find((o) => o.statut === 'en_livraison') ?? null;
   const pending = (deliveries ?? []).filter((o) => o.statut !== 'en_livraison');

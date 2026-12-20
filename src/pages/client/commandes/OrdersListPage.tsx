@@ -21,6 +21,7 @@ import {
 import { useLanguage } from '../../../context/LanguageContext';
 import { useAuthGuard } from '../../../hooks/useAuthGuard';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../../hooks/useRefresh';
+import { isLastRefreshBackground } from '../../../services/refresh/refreshBus';
 import { ordersApi, paymentsApi } from '../../../services/api';
 import { isOwnOrder } from '../../../utils/ownOrder';
 import { alertApiError, extractApiError, formatApiError } from '../../../utils/apiError';
@@ -106,13 +107,18 @@ export default function OrdersListPage() {
   const paymentMapRef = useRef<Map<number, OrderPaymentSummary>>(new Map());
 
   const tick = useGlobalRefreshTick();
+  const refreshIsBackground = isLastRefreshBackground();
+  const prevTickRef = useRef(tick);
 
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
     if (!isAuthenticated) return;
     let alive = true;
-    if (!silentRefreshActive()) setLoading(true);
-    setError(null);
+    const isTick = prevTickRef.current !== tick;
+    prevTickRef.current = tick;
+    const isBackground = isTick && refreshIsBackground;
+    if (!isTick && !silentRefreshActive()) setLoading(true);
+    if (!isBackground) setError(null);
     const paymentsPromise =
       typeof paymentsApi.listMine === 'function'
         ? paymentsApi.listMine().catch(() => null)
@@ -139,6 +145,7 @@ export default function OrdersListPage() {
         setOrders(list);
         setLastPage(Number(firstRes?.meta?.last_page ?? firstRes?.last_page ?? 1));
         setTotal(Number(firstRes?.meta?.total ?? firstRes?.total ?? list.length));
+        setError(null);
         return;
       }
       const all = normalizeOrders(firstRes, paymentMap);
@@ -155,15 +162,16 @@ export default function OrdersListPage() {
       setOrders(filtered.slice((page - 1) * perPage, page * perPage));
       setLastPage(Math.max(1, Math.ceil(filtered.length / perPage)));
       setTotal(filtered.length);
+      setError(null);
     })()
       .catch((err) => {
-        if (alive) setError(alertApiError(err, 'orders-list'));
+        if (alive && !isBackground) setError(alertApiError(err, 'orders-list'));
       })
       .finally(() => {
         if (alive) setLoading(false);
       });
     return () => { alive = false; };
-  }, [isAuthenticated, page, statusFilter, tick]);
+  }, [isAuthenticated, page, statusFilter, tick, refreshIsBackground]);
 
   // Exécute l’effet de bord React lors du montage ou de la mise à jour des dépendances.
   useEffect(() => {
@@ -500,6 +508,19 @@ export default function OrdersListPage() {
                                   {isFr ? tx("Suivre") : 'Track'}
                                 </button>
                               )}
+                              {o.statut === 'livre' && o.livreur?.id != null && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    navigate({ to: '/litiges', search: { commande: o.id } });
+                                  }}
+                                  className="inline-flex items-center gap-xs px-md py-xs rounded-lg border border-amber bg-amber-light text-amber-text text-micro font-bold hover:brightness-95 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                                >
+                                  <MIcon name="gavel" className="text-[14px]" />
+                                  {tr('Litige', 'Dispute')}
+                                </button>
+                              )}
                             </TableRowActions>
                           </td>
                         </tr>
@@ -563,6 +584,16 @@ export default function OrdersListPage() {
                       {tx("Suivre cette commande")}
                     </button>
                   )
+                )}
+                {selected.statut === 'livre' && selected.livreur?.id != null && (
+                  <button
+                    type="button"
+                    onClick={() => navigate({ to: '/litiges', search: { commande: selected.id } })}
+                    className="px-4 py-2 text-label font-bold text-amber-text bg-amber-light hover:brightness-95 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
+                  >
+                    <MIcon name="gavel" className="text-base" />
+                    {tr('Signaler un litige', 'Report dispute')}
+                  </button>
                 )}
                 <BoutonFermer onClick={() => setSelected(null)} />
               </div>
