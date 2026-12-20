@@ -9,7 +9,7 @@ export default function LivreurLitigesPage() {
   return (
     <LivreurLayout>
       <div className="flex-1 p-4 sm:p-lg lg:p-xl">
-        <div className="mx-auto max-w-[1200px]">
+        <div className="mx-auto max-w-[1360px]">
           <LitigesWorkspace
             mode="livreur"
             title={tr('Mes litiges & déclarations', 'My disputes & statements')}

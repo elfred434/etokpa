@@ -236,8 +236,9 @@ describe('Litiges integration', () => {
     expect(await screen.findByText('Remboursement partiel accordé.')).toBeTruthy();
   });
 
-  it('renders pre-upload image thumbnails and opens lightbox zoom when clicked', async () => {
-    const createObjectURL = vi.fn(() => 'blob:mock-preview-1');
+  it('renders multi pre-upload image thumbnails and navigates lightbox gallery', async () => {
+    let seq = 0;
+    const createObjectURL = vi.fn(() => `blob:mock-preview-${++seq}`);
     const revokeObjectURL = vi.fn();
     Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true, writable: true });
     Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true, writable: true });
@@ -260,25 +261,36 @@ describe('Litiges integration', () => {
     const fileInput = container.querySelector('input[type="file"][multiple]') as HTMLInputElement;
     expect(fileInput).toBeTruthy();
 
-    const imgFile = new File(['png-bytes'], 'colis-ouvert.png', { type: 'image/png' });
-    fireEvent.change(fileInput, { target: { files: [imgFile] } });
+    const imgFile1 = new File(['png-bytes-1'], 'colis-ouvert.png', { type: 'image/png' });
+    const imgFile2 = new File(['jpg-bytes-2'], 'colis-etiquette.jpg', { type: 'image/jpeg' });
+    fireEvent.change(fileInput, { target: { files: [imgFile1, imgFile2] } });
 
-    const previewImg = await screen.findByAltText('colis-ouvert.png');
-    expect(previewImg.getAttribute('src')).toBe('blob:mock-preview-1');
-    expect(createObjectURL).toHaveBeenCalledWith(imgFile);
+    const previewImg1 = await screen.findByAltText('colis-ouvert.png');
+    const previewImg2 = await screen.findByAltText('colis-etiquette.jpg');
+    expect(previewImg1.getAttribute('src')).toBe('blob:mock-preview-1');
+    expect(previewImg2.getAttribute('src')).toBe('blob:mock-preview-2');
+    expect(screen.getByText(/Multi-aperçu \(2\)/i)).toBeTruthy();
 
-    fireEvent.click(previewImg.closest('button')!);
+    fireEvent.click(previewImg1.closest('button')!);
     expect(await screen.findByRole('dialog', { name: 'colis-ouvert.png' })).toBeTruthy();
+    expect(screen.getByText('1 / 2')).toBeTruthy();
+
+    // Navigate to second proof in multi-preview lightbox
+    fireEvent.click(screen.getByRole('button', { name: /Preuve suivante/i }));
+    expect(await screen.findByRole('dialog', { name: 'colis-etiquette.jpg' })).toBeTruthy();
+    expect(screen.getByText('2 / 2')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /Fermer l’aperçu/i }));
-    expect(screen.queryByRole('dialog', { name: 'colis-ouvert.png' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Supprimer colis-ouvert\.png/i }));
     expect(screen.queryByAltText('colis-ouvert.png')).toBeNull();
+    expect(screen.getByAltText('colis-etiquette.jpg')).toBeTruthy();
   });
 
-  it('renders inline authenticated image previews for uploaded timeline proofs and supports zoom', async () => {
-    const createObjectURL = vi.fn(() => 'blob:mock-uploaded-88');
+  it('renders multi-proof gallery and timeline authenticated previews with lightbox navigation', async () => {
+    let seq = 0;
+    const createObjectURL = vi.fn(() => `blob:mock-uploaded-${++seq}`);
     const revokeObjectURL = vi.fn();
     Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true, writable: true });
     Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true, writable: true });
@@ -288,7 +300,7 @@ describe('Litiges integration', () => {
     });
     mocks.getLitige.mockResolvedValue({
       ...baseSummary,
-      declaration_client: 'Photo du colis abîmé.',
+      declaration_client: 'Photos du colis abîmé.',
       declaration_livreur: null,
       decision: null,
       resolved_at: null,
@@ -308,30 +320,56 @@ describe('Litiges integration', () => {
           },
           created_at: '2026-11-16T09:05:00Z',
         },
+        {
+          id: 89,
+          type: 'preuve',
+          auteur: { id: 2, nom: 'Client', prenom: 'Kossi' },
+          auteur_role: 'client',
+          contenu: 'Ticket de réception',
+          fichier: {
+            nom: 'preuve-ticket.png',
+            mime: 'image/png',
+            taille: 10240,
+            url: '/api/litige-items/89/download',
+          },
+          created_at: '2026-11-16T09:06:00Z',
+        },
       ],
     });
-    mocks.downloadItem.mockResolvedValue(new Blob(['jpeg-data'], { type: 'image/jpeg' }));
+    mocks.downloadItem.mockResolvedValue(new Blob(['img-data'], { type: 'image/jpeg' }));
 
-    const { container } = render(
+    render(
       <LanguageProvider>
         <LitigesWorkspace mode="client" />
       </LanguageProvider>,
     );
 
-    const timelineImg = await screen.findByAltText('preuve-colis.jpg');
+    const imgs1 = await screen.findAllByAltText('preuve-colis.jpg');
+    const imgs2 = await screen.findAllByAltText('preuve-ticket.png');
+    expect(imgs1.length).toBeGreaterThanOrEqual(1);
+    expect(imgs2.length).toBeGreaterThanOrEqual(1);
+    // Shared blob hook downloads each image proof once
+    expect(mocks.downloadItem).toHaveBeenCalledTimes(2);
     expect(mocks.downloadItem).toHaveBeenCalledWith(88);
-    expect(timelineImg.getAttribute('src')).toBe('blob:mock-uploaded-88');
+    expect(mocks.downloadItem).toHaveBeenCalledWith(89);
 
-    fireEvent.click(timelineImg.closest('button')!);
+    fireEvent.click(imgs1[0].closest('button')!);
     expect(await screen.findByRole('dialog', { name: 'preuve-colis.jpg' })).toBeTruthy();
+    expect(screen.getByText('1 / 2')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Preuve suivante/i }));
+    expect(await screen.findByRole('dialog', { name: 'preuve-ticket.png' })).toBeTruthy();
+    expect(screen.getByText('2 / 2')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /Fermer l’aperçu/i }));
 
-    // Also test pre-upload preview in the item composer
-    const itemFileInput = container.querySelector('input[type="file"]:not([multiple])') as HTMLInputElement;
-    expect(itemFileInput).toBeTruthy();
-    const extraProof = new File(['webp-bytes'], 'ticket-caisse.webp', { type: 'image/webp' });
-    fireEvent.change(itemFileInput, { target: { files: [extraProof] } });
+    // Multi-file selection in the item composer
+    const itemFileInput = screen.getByTestId('item-proof-file-input') as HTMLInputElement;
+    const extra1 = new File(['webp-bytes'], 'ticket-caisse.webp', { type: 'image/webp' });
+    const extra2 = new File(['png-bytes'], 'angle-colis.png', { type: 'image/png' });
+    fireEvent.change(itemFileInput, { target: { files: [extra1, extra2] } });
     expect(await screen.findByAltText('ticket-caisse.webp')).toBeTruthy();
+    expect(await screen.findByAltText('angle-colis.png')).toBeTruthy();
+    expect(screen.getByText(/Multi-aperçu \(2\)/i)).toBeTruthy();
   });
 });

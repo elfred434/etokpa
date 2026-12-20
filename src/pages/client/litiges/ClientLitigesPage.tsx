@@ -29,7 +29,7 @@ export default function ClientLitigesPage() {
     <div className="bg-bg-app font-body text-on-surface antialiased min-h-screen overflow-x-clip flex flex-col">
       <ClientNavbar />
       <main className="min-w-0 max-w-full flex-grow overflow-x-clip px-4 py-xl pb-[84px] pt-[72px] sm:px-lg lg:pb-xl">
-        <div className="mx-auto w-full max-w-[1200px]">
+        <div className="mx-auto w-full max-w-[1360px]">
           <LitigesWorkspace
             mode="client"
             title={tr('Mes litiges', 'My disputes')}
