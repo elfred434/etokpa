@@ -21,6 +21,12 @@ import { alertApiError, extractApiError, formatApiError } from '../../utils/apiE
 import { tr, tx } from '../../i18n/tx';
 import { silentRefreshActive, useGlobalRefreshTick } from '../../hooks/useRefresh';
 import { isLastRefreshBackground } from '../../services/refresh/refreshBus';
+import {
+  LocalFilesPreviewGrid,
+  ProofLightboxModal,
+  UploadedProofCard,
+  type LightboxImage,
+} from './LitigeProofPreview';
 
 export type LitigeWorkspaceMode = 'client' | 'livreur' | 'manager' | 'admin';
 
@@ -88,13 +94,6 @@ function fmtDateTime(iso?: string | null): string {
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('fr-FR');
 }
 
-function fmtSize(bytes?: number | null): string {
-  if (!bytes || bytes <= 0) return '';
-  if (bytes < 1024) return `${bytes} o`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} Ko`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
-}
-
 export default function LitigesWorkspace({
   mode,
   title,
@@ -144,8 +143,10 @@ export default function LitigesWorkspace({
   const [itemType, setItemType] = useState<'message' | 'preuve'>('preuve');
   const [itemText, setItemText] = useState('');
   const [itemFile, setItemFile] = useState<File | null>(null);
+  const itemFileInputRef = useRef<HTMLInputElement | null>(null);
   const [sendingItem, setSendingItem] = useState(false);
   const [downloadingItemId, setDownloadingItemId] = useState<number | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<LightboxImage | null>(null);
 
   const loadList = useCallback(async (background = false) => {
     if (typeof litigesApi?.list !== 'function') {
@@ -240,8 +241,8 @@ export default function LitigesWorkspace({
         setEligibleOrders(list);
         if (initialCommandeId && list.some((o) => Number(o.id) === Number(initialCommandeId))) {
           setCreateOrderId(String(initialCommandeId));
-        } else if (!createOrderId && list.length > 0) {
-          setCreateOrderId(String(list[0].id));
+        } else if (list.length > 0) {
+          setCreateOrderId((prev) => prev || String(list[0].id));
         }
       } catch {
         if (alive) setEligibleOrders([]);
@@ -252,7 +253,7 @@ export default function LitigesWorkspace({
     return () => {
       alive = false;
     };
-  }, [mode, showCreateForm, initialCommandeId, createOrderId]);
+  }, [mode, showCreateForm, initialCommandeId]);
 
   const filteredLitiges = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -401,6 +402,7 @@ export default function LitigesWorkspace({
       );
       setItemText('');
       setItemFile(null);
+      if (itemFileInputRef.current) itemFileInputRef.current.value = '';
       toast.success(
         itemType === 'message'
           ? tr('Message envoyé.', 'Message sent.')
@@ -540,27 +542,11 @@ export default function LitigesWorkspace({
                     className="mt-1.5 block w-full text-xs text-text-secondary file:mr-3 file:rounded-lg file:border-0 file:bg-primary-tint file:px-3 file:py-1.5 file:font-semibold file:text-primary"
                   />
                 </label>
-                {createFiles.length > 0 && (
-                  <ul className="mt-2 flex flex-wrap gap-2">
-                    {createFiles.map((f, idx) => (
-                      <li
-                        key={`${f.name}-${idx}`}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-border-default bg-bg-secondary px-3 py-1 text-xs"
-                      >
-                        <MIcon name="attach_file" className="text-[14px] text-primary" />
-                        <span className="max-w-[180px] truncate">{f.name}</span>
-                        <button
-                          type="button"
-                          onClick={() => setCreateFiles((prev) => prev.filter((_, i) => i !== idx))}
-                          className="text-error hover:brightness-90 cursor-pointer"
-                          aria-label={tx('Supprimer')}
-                        >
-                          <MIcon name="close" className="text-[14px]" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <LocalFilesPreviewGrid
+                  files={createFiles}
+                  onRemove={(idx) => setCreateFiles((prev) => prev.filter((_, i) => i !== idx))}
+                  onZoom={setLightboxImage}
+                />
               </div>
 
               <div className="flex justify-end gap-2">
@@ -1004,16 +990,12 @@ export default function LitigesWorkspace({
                                 <p className="mt-1.5 whitespace-pre-line text-sm text-on-surface">{it.contenu}</p>
                               )}
                               {it.fichier && (
-                                <button
-                                  type="button"
-                                  disabled={downloadingItemId === it.id}
-                                  onClick={() => void handleDownloadAttachment(it)}
-                                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-bg-card px-3 py-1.5 text-xs font-semibold text-primary hover:border-primary cursor-pointer disabled:opacity-50"
-                                >
-                                  <MIcon name={downloadingItemId === it.id ? 'sync' : 'download'} className={clsx('text-[15px]', downloadingItemId === it.id && 'animate-spin')} />
-                                  <span>{it.fichier.nom}</span>
-                                  {it.fichier.taille ? <span className="text-text-tertiary">({fmtSize(it.fichier.taille)})</span> : null}
-                                </button>
+                                <UploadedProofCard
+                                  item={it}
+                                  downloading={downloadingItemId === it.id}
+                                  onDownload={(attachmentItem) => void handleDownloadAttachment(attachmentItem)}
+                                  onZoom={setLightboxImage}
+                                />
                               )}
                             </div>
                           );
@@ -1066,6 +1048,7 @@ export default function LitigesWorkspace({
 
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <input
+                              ref={itemFileInputRef}
                               type="file"
                               accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
                               onChange={(e) => setItemFile(e.target.files?.[0] ?? null)}
@@ -1080,6 +1063,18 @@ export default function LitigesWorkspace({
                               {sendingItem ? tr('Envoi…', 'Sending…') : tr('Envoyer', 'Send')}
                             </button>
                           </div>
+
+                          {itemFile && (
+                            <LocalFilesPreviewGrid
+                              files={[itemFile]}
+                              compact
+                              onRemove={() => {
+                                setItemFile(null);
+                                if (itemFileInputRef.current) itemFileInputRef.current.value = '';
+                              }}
+                              onZoom={setLightboxImage}
+                            />
+                          )}
                         </form>
                       )}
                     </div>
@@ -1090,6 +1085,8 @@ export default function LitigesWorkspace({
           </div>
         </div>
       )}
+
+      <ProofLightboxModal image={lightboxImage} onClose={() => setLightboxImage(null)} />
     </div>
   );
 }
