@@ -35,6 +35,7 @@ describe('AdminParametresPage — onglet commissions unifié', () => {
 
   it('réunit les trois catégories de tarifs en une seule catégorie et supprime le forfait fixe quai', () => {
     const { container } = render(<AdminParametresPage />);
+    expect(container.querySelector('[data-testid="parametres-panel"]')).toBeNull();
     const tabCommissions = container.querySelector('#tab-commissions');
     expect(tabCommissions).toBeTruthy();
 

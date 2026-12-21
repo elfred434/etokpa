@@ -8,7 +8,6 @@ import { extractApiError, formatApiError } from '../../utils/apiError';
 import DESIGN_SCRIPT from './_scripts/AdminParametresPage';
 import AdminLayout from '../../components/layout/admin/AdminLayout';
 import MIcon from '../../components/shared/MIcon';
-import ParametresPanel from '../../components/settings/ParametresPanel';
 import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { useGlobalRefreshTick } from '../../hooks/useRefresh';
@@ -34,9 +33,6 @@ export default function AdminParametresPage() {
   // Retourne le rendu JSX du composant.
   return (
     <AdminLayout currentPath="/admin/parametres">
-      <div>
-        <ParametresPanel desktopColumns />
-      </div>
       <style>{DESIGN_CSS}</style>
 <div className="flex flex-col w-full">  <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 z-50 transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none flex items-center gap-sm bg-inverse-surface text-inverse-on-surface px-4 sm:px-lg py-md rounded-xl shadow-xl max-w-full" id="saveToast"> <MIcon name="check_circle" className="text-success text-[20px]" /> <div className="flex flex-col"> <span className="font-label text-label font-semibold text-inverse-on-surface">{tx("Modifications enregistrées")}</span> <span className="font-secondary text-secondary text-inverse-on-surface/80">{tx("Les règles métier ont été mises à jour avec succès sur Dantokpa.")}</span> </div> </div>  <div className="flex flex-col gap-lg mb-lg"> <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-md"> <div> <div className="flex items-center gap-xs text-text-secondary font-secondary text-secondary mb-xs"> <span className="">{tx("TOKPa Administration")}</span> <MIcon name="chevron_right" className="text-[14px]" /> <span className="text-primary-container font-label text-label font-medium">{tx("Paramètres de la Plateforme")}</span> </div> <h1 className="font-h1 text-h1 text-text-main tracking-tight">{tx("Paramètres Généraux & Métier")}</h1> <p className="font-body text-body text-text-secondary mt-xs max-w-[768px]">
           {tx("Gérez les règles commerciales, la politique de livraison, les commissions et les horaires du marché Dantokpa sans compétences techniques.")}
