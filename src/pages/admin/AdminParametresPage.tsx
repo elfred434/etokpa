@@ -428,7 +428,7 @@ export default function AdminParametresPage() {
                       )}
                     </p>
                   </div>
-                  <label className="relative inline-flex items-center cursor-pointer select-none" aria-label={tr('Activer le mode maintenance', 'Toggle maintenance mode')}>
+                  <label className="relative inline-flex items-center gap-2.5 cursor-pointer select-none shrink-0" aria-label={tr('Activer le mode maintenance', 'Toggle maintenance mode')}>
                     <input
                       checked={!maintenanceActive}
                       onChange={(e) => setMaintenanceActive(!e.target.checked)}
@@ -436,7 +436,25 @@ export default function AdminParametresPage() {
                       id="marketStatusToggle"
                       type="checkbox"
                     />
-                    <div className="w-12 h-6 bg-border-default peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-on-primary after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-on-primary after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary-container" />
+                    <span
+                      aria-hidden="true"
+                      className={`inline-flex h-6 w-12 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                        !maintenanceActive ? 'bg-success' : 'bg-gray-300'
+                      }`}
+                    >
+                      <span
+                        className={`block h-5 w-5 rounded-full bg-white/95 shadow-sm transition-transform duration-200 ${
+                          !maintenanceActive ? 'translate-x-6' : 'translate-x-0'
+                        }`}
+                      />
+                    </span>
+                    <span
+                      className={`text-xs font-bold ${
+                        !maintenanceActive ? 'text-success' : 'text-text-secondary'
+                      }`}
+                    >
+                      {!maintenanceActive ? tr('Ouvert', 'Open') : tr('Maintenance', 'Maintenance')}
+                    </span>
                   </label>
                 </div>
 
@@ -718,14 +736,32 @@ export default function AdminParametresPage() {
                   <span className="font-label text-label font-bold text-text-main">
                     {tr('Auto-acceptation active', 'Auto-acceptance enabled')}
                   </span>
-                  <label className="relative inline-flex items-center cursor-pointer select-none">
+                  <label className="relative inline-flex items-center gap-2 cursor-pointer select-none">
                     <input
                       checked={autoAcceptEnabled}
                       onChange={(e) => setAutoAcceptEnabled(e.target.checked)}
                       className="sr-only peer"
                       type="checkbox"
                     />
-                    <div className="w-10 h-5 bg-border-default peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-on-primary after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-on-primary after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-container" />
+                    <span
+                      aria-hidden="true"
+                      className={`inline-flex h-5 w-10 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                        autoAcceptEnabled ? 'bg-success' : 'bg-gray-300'
+                      }`}
+                    >
+                      <span
+                        className={`block h-4 w-4 rounded-full bg-white/95 shadow-sm transition-transform duration-200 ${
+                          autoAcceptEnabled ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </span>
+                    <span
+                      className={`text-xs font-bold ${
+                        autoAcceptEnabled ? 'text-success' : 'text-text-secondary'
+                      }`}
+                    >
+                      {autoAcceptEnabled ? tr('Activé', 'ON') : tr('Désactivé', 'OFF')}
+                    </span>
                   </label>
                 </div>
               </div>

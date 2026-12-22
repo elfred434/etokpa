@@ -65,6 +65,7 @@
   --color-text-secondary: #6b7280;
   --color-text-tertiary: #9ca3af;
   --color-primary-container: #f97316;
+  --color-on-primary: #ffffff;
   --color-primary-deep: #7c2d12;
 
   --color-primary-container-hover: #ea580c;
@@ -648,6 +649,7 @@
   --color-primary-lighter: #2a1a12;
   --color-primary-tint: #2a1a12;
   --color-primary-container: #c2410c;
+  --color-on-primary: #ffffff;
   --color-primary-shade: #fdba74;
   --color-primary-container-hover: #b23a06;
   --color-primary-deep: #7c2d12;
@@ -879,7 +881,7 @@
 [data-theme='dark'] .hover\:bg-primary-container:hover { background-color: rgb(194, 65, 12); }
 [data-theme='dark'] .hover\:bg-primary-hover:hover { background-color: rgb(154, 52, 18); }
 [data-theme='dark'] .hover\:bg-success-dark:hover { background-color: rgb(6, 95, 70); }
-[data-theme='dark'] .peer-checked\:bg-primary-container { background-color: rgb(194, 65, 12); }
+[data-theme='dark'] .peer:checked ~ .peer-checked\:bg-primary-container { background-color: rgb(194, 65, 12); }
 
 [data-theme='dark'] .text-border-default { color: rgb(138, 129, 119); }
 [data-theme='dark'] .text-gray-300 { color: rgb(156, 163, 175); }
