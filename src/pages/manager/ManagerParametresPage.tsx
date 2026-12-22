@@ -4,6 +4,7 @@ import ManagerLayout from '../../components/layout/manager/ManagerLayout';
 import { useLanguage } from '../../context/LanguageContext';
 import { tx } from '../../i18n/tx';
 import ParametresPanel from '../../components/settings/ParametresPanel';
+import StaffPayoutProfileCard from '../../components/settings/StaffPayoutProfileCard';
 import { currentUserZone, isAdminRole } from '../../routes/authGuard';
 import { formatManagerZoneLabel } from '../../utils/managerAssignment';
 
@@ -172,6 +173,8 @@ export default function ManagerParametresPage() {
             {tx("Enregistrer les modifications")}
           </button>
         </div>
+
+        <StaffPayoutProfileCard />
       </div>
     </ManagerLayout>
   );

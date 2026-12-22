@@ -5,7 +5,92 @@ import { listOf, unwrap } from './unwrap';
 
 export type PayoutBeneficiaryRole = 'livreur' | 'manager';
 export type FedaPayPayoutChannel = 'mtn_open' | 'moov' | 'fedapay';
+export type PayrollOperator = 'mtn_open' | 'moov' | 'sbin';
 export type PayoutStatus = 'approved' | 'sent' | 'pending' | 'failed';
+
+export type PayrollBatchStatus =
+  | 'awaiting_confirmation'
+  | 'processing'
+  | 'completed'
+  | 'partially_failed'
+  | 'failed'
+  | 'reconciliation_required'
+  | 'partial_reconciliation_required';
+
+export type PayrollItemStatus =
+  | 'blocked'
+  | 'pending'
+  | 'processing'
+  | 'sent'
+  | 'failed'
+  | 'requires_reconciliation';
+
+export interface PayrollSettings {
+  salary_livreur: number;
+  salary_manager: number;
+  payment_day: number;
+}
+
+export interface PayrollBatchItem {
+  id: number;
+  employee_name: string;
+  employee_email?: string | null;
+  employee_role: PayoutBeneficiaryRole;
+  amount: number;
+  payout_phone?: string | null;
+  payout_operator?: PayrollOperator | string | null;
+  status: PayrollItemStatus | string;
+  provider_status?: string | null;
+  provider_reference?: string | null;
+  failure_reason?: string | null;
+  sent_at?: string | null;
+}
+
+export interface PayrollBatchSummary {
+  id: number;
+  period: string;
+  scheduled_for?: string | null;
+  status: PayrollBatchStatus | string;
+  recipient_count: number;
+  total_amount: number;
+  confirmed_at?: string | null;
+  failure_summary?: string | null;
+  sent_count?: number;
+  failed_count?: number;
+  blocked_count?: number;
+  items?: PayrollBatchItem[];
+}
+
+export interface StaffPayoutProfile {
+  payout_phone: string | null;
+  payout_operator: PayrollOperator | null;
+  configured: boolean;
+}
+
+export interface StaffPayoutHistoryItem {
+  id: number;
+  amount: number;
+  payout_operator?: PayrollOperator | string | null;
+  status: PayrollItemStatus | string;
+  provider_status?: string | null;
+  provider_reference?: string | null;
+  merchant_reference?: string | null;
+  failure_reason?: string | null;
+  sent_at?: string | null;
+  created_at?: string | null;
+  batch?: {
+    id: number;
+    period: string;
+    scheduled_for?: string | null;
+    status: string;
+  } | null;
+}
+
+export const PAYROLL_OPERATORS: Array<{ id: PayrollOperator; label: string }> = [
+  { id: 'mtn_open', label: 'MTN Bénin (MoMo)' },
+  { id: 'moov', label: 'Moov Bénin (Moov Money)' },
+  { id: 'sbin', label: 'Celtiis Bénin (SBIN)' },
+];
 
 export interface AdminPayoutRecord {
   id: string;
@@ -117,9 +202,13 @@ function normalizeServerPayout(raw: Record<string, unknown>, fallback?: CreateAd
 }
 
 let inflightList: Promise<{ rows: AdminPayoutRecord[]; source: 'api' | 'sandbox_fallback' }> | null = null;
+let payoutsEndpointUnavailable = false;
 
 export const payoutsApi = {
   list: async (): Promise<{ rows: AdminPayoutRecord[]; source: 'api' | 'sandbox_fallback' }> => {
+    if (payoutsEndpointUnavailable) {
+      return { rows: readStoredPayouts(), source: 'sandbox_fallback' as const };
+    }
     if (inflightList) return inflightList;
     inflightList = (async () => {
       try {
@@ -130,6 +219,7 @@ export const payoutsApi = {
         return { rows, source: 'api' as const };
       } catch (err) {
         if (isRouteUnavailable(err)) {
+          payoutsEndpointUnavailable = true;
           return { rows: readStoredPayouts(), source: 'sandbox_fallback' as const };
         }
         throw err;
@@ -148,6 +238,34 @@ export const payoutsApi = {
     const normalizedPhone = normalizeBeninPhone(payload.phone);
     if (normalizedPhone.replace(/\D+/g, '').length < 8) {
       throw new Error('Numéro Mobile Money Bénin invalide.');
+    }
+
+    const buildFallbackRecord = (): AdminPayoutRecord => {
+      const rand = Math.random().toString(36).slice(2, 7).toUpperCase();
+      const record: AdminPayoutRecord = {
+        id: `po_${Date.now()}_${rand}`,
+        beneficiary_id: payload.beneficiary_id,
+        beneficiary_name: payload.beneficiary_name,
+        beneficiary_role: payload.beneficiary_role,
+        phone: normalizedPhone,
+        email: payload.email ?? null,
+        zone_name: payload.zone_name ?? null,
+        amount: cleanAmount,
+        currency: 'XOF',
+        channel: payload.channel,
+        status: 'approved',
+        fedapay_ref: `FDP-SBX-${Date.now().toString().slice(-6)}-${rand}`,
+        mode: 'sandbox_fallback',
+        note: payload.note?.trim() || undefined,
+        created_at: new Date().toISOString(),
+      };
+      const existing = readStoredPayouts();
+      writeStoredPayouts([record, ...existing]);
+      return record;
+    };
+
+    if (payoutsEndpointUnavailable) {
+      return buildFallbackRecord();
     }
 
     try {
@@ -170,27 +288,94 @@ export const payoutsApi = {
       if (!isRouteUnavailable(err)) {
         throw err;
       }
-      const rand = Math.random().toString(36).slice(2, 7).toUpperCase();
-      const record: AdminPayoutRecord = {
-        id: `po_${Date.now()}_${rand}`,
-        beneficiary_id: payload.beneficiary_id,
-        beneficiary_name: payload.beneficiary_name,
-        beneficiary_role: payload.beneficiary_role,
-        phone: normalizedPhone,
-        email: payload.email ?? null,
-        zone_name: payload.zone_name ?? null,
-        amount: cleanAmount,
-        currency: 'XOF',
-        channel: payload.channel,
-        status: 'approved',
-        fedapay_ref: `FDP-SBX-${Date.now().toString().slice(-6)}-${rand}`,
-        mode: 'sandbox_fallback',
-        note: payload.note?.trim() || undefined,
-        created_at: new Date().toISOString(),
-      };
-      const existing = readStoredPayouts();
-      writeStoredPayouts([record, ...existing]);
-      return record;
+      payoutsEndpointUnavailable = true;
+      return buildFallbackRecord();
     }
   },
 };
+
+export const payrollApi = {
+  getSettings: async (): Promise<PayrollSettings> => {
+    const response = await apiClient.get('/admin/payroll/settings');
+    const data = unwrap(response.data) as Partial<PayrollSettings>;
+    return {
+      salary_livreur: Number(data?.salary_livreur ?? 0),
+      salary_manager: Number(data?.salary_manager ?? 0),
+      payment_day: Number(data?.payment_day ?? 28),
+    };
+  },
+
+  updateSettings: async (payload: PayrollSettings): Promise<PayrollSettings> => {
+    const response = await apiClient.put('/admin/payroll/settings', payload);
+    const data = unwrap(response.data) as Partial<PayrollSettings>;
+    return {
+      salary_livreur: Number(data?.salary_livreur ?? payload.salary_livreur),
+      salary_manager: Number(data?.salary_manager ?? payload.salary_manager),
+      payment_day: Number(data?.payment_day ?? payload.payment_day),
+    };
+  },
+
+  listBatches: async (params?: { period?: string; page?: number }) => {
+    const response = await apiClient.get('/admin/payroll-batches', { params });
+    return response.data;
+  },
+
+  prepareBatch: async (): Promise<PayrollBatchSummary> => {
+    const response = await apiClient.post('/admin/payroll-batches/prepare');
+    return unwrap(response.data) as PayrollBatchSummary;
+  },
+
+  getBatch: async (batchId: number | string): Promise<PayrollBatchSummary> => {
+    const response = await apiClient.get(`/admin/payroll-batches/${batchId}`);
+    return unwrap(response.data) as PayrollBatchSummary;
+  },
+
+  refreshBatch: async (batchId: number | string): Promise<PayrollBatchSummary> => {
+    const response = await apiClient.post(`/admin/payroll-batches/${batchId}/refresh`);
+    return unwrap(response.data) as PayrollBatchSummary;
+  },
+
+  confirmBatch: async (
+    batchId: number | string,
+    payload: { password: string; confirmation_phrase: string; total_confirmation: number },
+  ) => {
+    const response = await apiClient.post(`/admin/payroll-batches/${batchId}/confirm`, payload);
+    return response.data as {
+      success?: boolean;
+      message?: string;
+      data?: { batch_id?: number; status?: string };
+    };
+  },
+};
+
+export const staffPayoutApi = {
+  getProfile: async (): Promise<StaffPayoutProfile> => {
+    const response = await apiClient.get('/me/payout-profile');
+    const data = unwrap(response.data) as Partial<StaffPayoutProfile>;
+    return {
+      payout_phone: data?.payout_phone ?? null,
+      payout_operator: (data?.payout_operator as PayrollOperator | null) ?? null,
+      configured: Boolean(data?.configured),
+    };
+  },
+
+  updateProfile: async (payload: {
+    payout_phone: string;
+    payout_operator: PayrollOperator;
+    current_password: string;
+  }): Promise<StaffPayoutProfile> => {
+    const response = await apiClient.put('/me/payout-profile', payload);
+    const data = unwrap(response.data) as Partial<StaffPayoutProfile>;
+    return {
+      payout_phone: data?.payout_phone ?? null,
+      payout_operator: (data?.payout_operator as PayrollOperator | null) ?? null,
+      configured: Boolean(data?.configured),
+    };
+  },
+
+  getHistory: async (page = 1) => {
+    const response = await apiClient.get('/me/payout-history', { params: { page } });
+    return response.data;
+  },
+};
+

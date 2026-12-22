@@ -13,6 +13,7 @@ import { alertApiError } from '../../../utils/apiError';
 import { samePhoneNumber, validatePhoneNumber } from '../../../utils/phoneValidation';
 import { rememberSessionUser } from '../../../routes/authGuard';
 import ProfilePhotoField from '../../../components/shared/ProfilePhotoField';
+import StaffPayoutProfileCard from '../../../components/settings/StaffPayoutProfileCard';
 import { displayPhoto, writeLocalPhoto } from '../../../utils/profilePhoto';
 import { fetchLivreurProfile, forgetLivreurProfile, type LivreurProfile } from '../livreurData';
 import { useLanguage } from '../../../context/LanguageContext';
@@ -253,6 +254,8 @@ export default function LivreurSettingsPage() {
                   </button>
                 </div>
               </form>
+
+              <StaffPayoutProfileCard className="lg:col-span-12" />
 
               <div className="flex flex-col gap-sm lg:hidden">
                 <Link to="/" className="flex items-center justify-center gap-sm rounded-[10px] border border-border-default bg-bg-card py-sm font-label text-label font-semibold text-primary">

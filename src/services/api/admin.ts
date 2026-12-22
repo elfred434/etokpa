@@ -4,6 +4,23 @@ import { unwrap } from './unwrap';
 
 export type AdminOrderStatus = 'en_attente' | 'en_preparation' | 'en_livraison' | 'livre' | 'annule';
 
+export interface AdminMessageTemplate {
+  key: string;
+  label: string;
+  content: string;
+  variables: string[];
+}
+
+export interface AdminBudgetAutoAcceptSettings {
+  enabled: boolean;
+  minutes: number;
+}
+
+export interface AdminMaintenanceSettings {
+  active: boolean;
+  message: string;
+}
+
 // Regroupe les appels API du module admin.
 export const adminApi = {
   // Appelle GET /admin/products via le client API.
@@ -220,5 +237,97 @@ export const adminApi = {
   getAuditLogs: async (params?: { action?: string; user_id?: number; from?: string; page?: number }) => {
     const response = await apiClient.get('/admin/audit-logs', { params });
     return response.data;
+  },
+
+  // Appelle GET /admin/commission via le client API.
+  getCommission: async (): Promise<{ taux: number }> => {
+    const response = await apiClient.get('/admin/commission');
+    const data = unwrap(response.data) as { taux?: number };
+    return { taux: Number(data?.taux ?? 5) };
+  },
+
+  // Appelle PUT /admin/commission via le client API.
+  updateCommission: async (taux: number) => {
+    const response = await apiClient.put('/admin/commission', { taux });
+    return response.data;
+  },
+
+  // Appelle GET /admin/maintenance via le client API.
+  getMaintenance: async (): Promise<AdminMaintenanceSettings> => {
+    const response = await apiClient.get('/admin/maintenance');
+    const data = unwrap(response.data) as Partial<AdminMaintenanceSettings>;
+    return {
+      active: Boolean(data?.active),
+      message: String(data?.message ?? ''),
+    };
+  },
+
+  // Appelle PUT /admin/maintenance via le client API.
+  updateMaintenance: async (data: { active: boolean; message?: string | null }) => {
+    const response = await apiClient.put('/admin/maintenance', data);
+    return response.data;
+  },
+
+  // Appelle GET /admin/budget-proposals/settings/expiration via le client API.
+  getBudgetExpiration: async (): Promise<{ hours: number }> => {
+    const response = await apiClient.get('/admin/budget-proposals/settings/expiration');
+    const data = unwrap(response.data) as { hours?: number };
+    return { hours: Number(data?.hours ?? 12) };
+  },
+
+  // Appelle PUT /admin/budget-proposals/settings/expiration via le client API.
+  updateBudgetExpiration: async (hours: number) => {
+    const response = await apiClient.put('/admin/budget-proposals/settings/expiration', { hours });
+    return response.data;
+  },
+
+  // Appelle GET /admin/budget-proposals/settings/auto-accept via le client API.
+  getBudgetAutoAcceptance: async (): Promise<AdminBudgetAutoAcceptSettings> => {
+    const response = await apiClient.get('/admin/budget-proposals/settings/auto-accept');
+    const data = unwrap(response.data) as Partial<AdminBudgetAutoAcceptSettings>;
+    return {
+      enabled: data?.enabled !== false,
+      minutes: Number(data?.minutes ?? 10),
+    };
+  },
+
+  // Appelle PUT /admin/budget-proposals/settings/auto-accept via le client API.
+  updateBudgetAutoAcceptance: async (data: AdminBudgetAutoAcceptSettings) => {
+    const response = await apiClient.put('/admin/budget-proposals/settings/auto-accept', data);
+    return response.data;
+  },
+
+  // Appelle GET /admin/message-templates via le client API.
+  getMessageTemplates: async (): Promise<AdminMessageTemplate[]> => {
+    const response = await apiClient.get('/admin/message-templates');
+    const raw = unwrap(response.data) as Record<
+      string,
+      { label?: string; content?: string; variables?: string[] }
+    >;
+    if (!raw || typeof raw !== 'object') return [];
+    return Object.entries(raw).map(([key, tpl]) => ({
+      key,
+      label: String(tpl?.label ?? key),
+      content: String(tpl?.content ?? ''),
+      variables: Array.isArray(tpl?.variables) ? tpl.variables.map(String) : [],
+    }));
+  },
+
+  // Appelle PUT /admin/message-templates/${templateKey} via le client API.
+  updateMessageTemplate: async (templateKey: string, content: string) => {
+    const response = await apiClient.put(`/admin/message-templates/${encodeURIComponent(templateKey)}`, {
+      content,
+    });
+    return response.data;
+  },
+
+  // Appelle POST /admin/emails/broadcast via le client API.
+  broadcastEmail: async (data: { subject: string; message: string }) => {
+    const response = await apiClient.post('/admin/emails/broadcast', data);
+    return response.data as {
+      success?: boolean;
+      message?: string;
+      data?: { recipient_count?: number };
+    };
   },
 };
