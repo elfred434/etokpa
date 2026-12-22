@@ -494,12 +494,6 @@ export default function AdminParametresPage() {
                   value={maintenanceMessage}
                   onChange={(e) => setMaintenanceMessage(e.target.value)}
                 />
-                <span className="font-micro text-micro text-text-tertiary">
-                  {tr(
-                    'Persisté via PUT /api/admin/maintenance et affiché sur les espaces Client, Livreur et Manager.',
-                    'Persisted via PUT /api/admin/maintenance and shown across Client, Rider, and Manager apps.',
-                  )}
-                </span>
               </div>
             </div>
           </section>
