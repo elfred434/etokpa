@@ -1,5 +1,5 @@
 // Écran récapitulatif affiché une fois la livraison confirmée.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useRouterState, useSearch } from '@tanstack/react-router';
 import LivreurLayout from '../../../components/layout/livreur/LivreurLayout';
 import MIcon from '../../../components/shared/MIcon';
@@ -20,20 +20,21 @@ export default function LivreurRecapPage() {
   useLanguage();
   const { commande } = useSearch({ from: '/livreur/recapitulatif' });
   const navState = useRouterState({ select: (s) => s.location.state as { order?: LivreurOrder; deliveredAt?: string | null } | undefined });
-  const [order, setOrder] = useState<LivreurOrder | null>(navState?.order && navState.order.id === commande ? navState.order : null);
+  const navOrder = navState?.order && navState.order.id === commande ? navState.order : null;
+  const [order, setOrder] = useState<LivreurOrder | null>(navOrder);
   const [err, setErr] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const refreshTick = useGlobalRefreshTick();
-  const lastFetchKey = useRef<string | null>(null);
   const deliveredAt = navState?.order?.id === commande ? (navState?.deliveredAt ?? null) : null;
   const prenom = (currentUserName() ?? '').split(' ')[0];
 
   // Charge ou synchronise les données depuis l’API au montage ou lors d’un changement de dépendance.
   useEffect(() => {
-    if (!commande || (order && refreshTick === 0)) return;
-    const fetchKey = `${commande}:${reloadKey}:${refreshTick}`;
-    if (lastFetchKey.current === fetchKey) return;
-    lastFetchKey.current = fetchKey;
+    if (!commande) return;
+    if (navOrder && refreshTick === 0 && reloadKey === 0) {
+      setOrder(navOrder);
+      return;
+    }
     let alive = true;
     setErr(null);
     livreurApi
@@ -48,7 +49,9 @@ export default function LivreurRecapPage() {
     return () => {
       alive = false;
     };
-  }, [order, commande, reloadKey, refreshTick]);
+  }, [commande, navOrder, reloadKey, refreshTick]);
+
+  const activeOrder = order && order.id === commande ? order : null;
 
   const heure = deliveredAt
     ? new Date(deliveredAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
@@ -59,7 +62,7 @@ export default function LivreurRecapPage() {
     <LivreurLayout>
       <div className="flex flex-col items-center p-xl">
         <div className="w-full max-w-[800px] lg:max-w-[1100px]">
-          {!order ? (
+          {!activeOrder ? (
             err || !commande ? (
               <ApiErrorState
                 title={tx("Récapitulatif indisponible")}
@@ -88,24 +91,24 @@ export default function LivreurRecapPage() {
                     <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-text-secondary">{tx("Frais de livraison")}</p>
                     <h2 className="flex flex-wrap items-center justify-center gap-2 text-[32px] font-bold text-text-main">
                       <span>{tx("Course :")}</span>
-                      <span className="font-bold text-[#F97316]">{fmtFcfa(order.frais_livraison)}</span>
+                      <span className="font-bold text-[#F97316]">{fmtFcfa(activeOrder.frais_livraison)}</span>
                     </h2>
                     <div className="mt-5 flex items-center justify-center gap-10 border-t border-border-default pt-4">
                       <div className="text-center">
                         <p className="text-xs font-medium text-text-secondary">{tx("Montant de la commande")}</p>
-                        <p className="mt-0.5 text-base font-semibold text-text-main">{fmtFcfa(order.montant_total)}</p>
+                        <p className="mt-0.5 text-base font-semibold text-text-main">{fmtFcfa(activeOrder.montant_total)}</p>
                       </div>
                       <div className="h-8 w-px bg-border-default" />
                       <div className="text-center">
                         <p className="text-xs font-medium text-text-secondary">{tx("Articles")}</p>
-                        <p className="mt-0.5 text-base font-semibold text-text-main">{articlesCount(order)}</p>
+                        <p className="mt-0.5 text-base font-semibold text-text-main">{articlesCount(activeOrder)}</p>
                       </div>
                     </div>
                   </div>
                   <div className="grid grid-cols-1 gap-4 border-b border-border-default bg-bg-secondary p-5 sm:grid-cols-3">
                     <div className="flex flex-col">
                       <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">{tx("Commande")}</span>
-                      <span className="mt-0.5 text-sm font-bold text-text-main">{tokRef(order.id)}</span>
+                      <span className="mt-0.5 text-sm font-bold text-text-main">{tokRef(activeOrder.id)}</span>
                     </div>
                     <div className="flex flex-col">
                       <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">{tx("Heure de livraison")}</span>
@@ -113,7 +116,7 @@ export default function LivreurRecapPage() {
                     </div>
                     <div className="flex flex-col">
                       <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">{tx("Destination")}</span>
-                      <span className="mt-0.5 text-sm font-medium text-text-main">{destination(order)}</span>
+                      <span className="mt-0.5 text-sm font-medium text-text-main">{destination(activeOrder)}</span>
                     </div>
                   </div>
                 </section>
@@ -124,7 +127,7 @@ export default function LivreurRecapPage() {
                     <span>{tx("Détails de la commande")}</span>
                   </h3>
                   <ul className="divide-y divide-[#F3F4F6]">
-                    {(order.items ?? []).map((it) => (
+                    {(activeOrder.items ?? []).map((it) => (
                       <li key={it.id} className="flex items-center justify-between py-3">
                         <div className="flex items-center gap-3">
                           <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-primary-light/50 bg-primary-lighter text-xs font-bold text-[#F97316]">
@@ -135,7 +138,7 @@ export default function LivreurRecapPage() {
                         <span className="rounded-full bg-bg-app px-2.5 py-1 text-xs font-medium text-text-secondary">{fmtFcfa(it.prix_unitaire)}</span>
                       </li>
                     ))}
-                    {(order.items ?? []).length === 0 && <li className="py-3 text-sm text-text-secondary">{tx("Aucun article transmis.")}</li>}
+                    {(activeOrder.items ?? []).length === 0 && <li className="py-3 text-sm text-text-secondary">{tx("Aucun article transmis.")}</li>}
                   </ul>
                 </section>
               </div>

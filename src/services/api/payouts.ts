@@ -116,20 +116,28 @@ function normalizeServerPayout(raw: Record<string, unknown>, fallback?: CreateAd
   };
 }
 
+let inflightList: Promise<{ rows: AdminPayoutRecord[]; source: 'api' | 'sandbox_fallback' }> | null = null;
+
 export const payoutsApi = {
   list: async (): Promise<{ rows: AdminPayoutRecord[]; source: 'api' | 'sandbox_fallback' }> => {
-    try {
-      const response = await apiClient.get('/admin/payouts');
-      const rawList = listOf(unwrap(response.data)) as Record<string, unknown>[];
-      const rows = rawList.map((r) => normalizeServerPayout(r));
-      writeStoredPayouts(rows);
-      return { rows, source: 'api' };
-    } catch (err) {
-      if (isRouteUnavailable(err)) {
-        return { rows: readStoredPayouts(), source: 'sandbox_fallback' };
+    if (inflightList) return inflightList;
+    inflightList = (async () => {
+      try {
+        const response = await apiClient.get('/admin/payouts');
+        const rawList = listOf(unwrap(response.data)) as Record<string, unknown>[];
+        const rows = rawList.map((r) => normalizeServerPayout(r));
+        writeStoredPayouts(rows);
+        return { rows, source: 'api' as const };
+      } catch (err) {
+        if (isRouteUnavailable(err)) {
+          return { rows: readStoredPayouts(), source: 'sandbox_fallback' as const };
+        }
+        throw err;
+      } finally {
+        inflightList = null;
       }
-      throw err;
-    }
+    })();
+    return inflightList;
   },
 
   sendViaFedaPay: async (payload: CreateAdminPayoutPayload): Promise<AdminPayoutRecord> => {
