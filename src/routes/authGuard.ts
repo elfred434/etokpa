@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { redirect, type AnyRouter } from '@tanstack/react-router';
 import toast from 'react-hot-toast';
 import { tr, tx } from '../i18n/tx';
+import { getMaintenanceSnapshot, isMaintenanceExemptPath } from '../services/maintenance/maintenanceStore';
 
 export const PUBLIC_PATHS: readonly string[] = [
   '/',
@@ -306,6 +307,9 @@ export function guardRoute({
   location: { pathname: string; href: string };
   preload: boolean;
 }): void {
+  if (getMaintenanceSnapshot().active && !isMaintenanceExemptPath(location.pathname, isAdminRole())) {
+    return;
+  }
   if (isPublicPath(location.pathname)) return;
   if (!hasSession()) {
     if (!preload) toast.error(tx('Veuillez vous connecter pour accéder à cette page.'), { id: AUTH_TOAST_ID });

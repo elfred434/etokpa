@@ -57,16 +57,21 @@ import LivreurLitigesPage from '../pages/livreur/litiges/LivreurLitigesPage';
 import LivreurSettingsPage from '../pages/livreur/parametres/LivreurSettingsPage';
 import ParametresPage from '../pages/client/parametres/ParametresPage';
 import NotFoundPage from '../pages/NotFoundPage';
-import SystemBridge from '../components/system/SystemBridge';
+import MaintenanceGate from '../components/system/MaintenanceGate';
+import { ensureMaintenanceChecked } from '../services/maintenance/maintenanceStore';
 import { AdminActionDialogHost } from '../components/shared/AdminActionDialogs';
 import RouterErrorFallback from '../components/errors/RouterErrorFallback';
 
 const rootRoute = createRootRoute({
-  beforeLoad: guardRoute,
+  beforeLoad: async (ctx) => {
+    await ensureMaintenanceChecked();
+    guardRoute(ctx);
+  },
   component: () => (
     <>
-      <SystemBridge />
-      <Outlet />
+      <MaintenanceGate>
+        <Outlet />
+      </MaintenanceGate>
       <AdminActionDialogHost />
       <Toaster
         position="top-center"

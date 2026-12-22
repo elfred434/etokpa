@@ -13,6 +13,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { tr, tx } from '../../i18n/tx';
 import { useGlobalRefreshTick } from '../../hooks/useRefresh';
 import { currentRole, currentUserName } from '../../routes/authGuard';
+import { setMaintenanceState } from '../../services/maintenance/maintenanceStore';
 
 type TabId = 'tab-market' | 'tab-commissions' | 'tab-delivery' | 'tab-negotiation' | 'tab-notifications';
 
@@ -83,8 +84,11 @@ export default function AdminParametresPage() {
     }
 
     if (maintRes.status === 'fulfilled') {
-      setMaintenanceActive(Boolean(maintRes.value.active));
-      if (maintRes.value.message) setMaintenanceMessage(maintRes.value.message);
+      const nextActive = Boolean(maintRes.value.active);
+      const nextMsg = maintRes.value.message;
+      setMaintenanceActive(nextActive);
+      if (nextMsg) setMaintenanceMessage(nextMsg);
+      setMaintenanceState({ active: nextActive, message: nextMsg });
     }
 
     if (commRes.status === 'fulfilled') {
@@ -279,6 +283,10 @@ export default function AdminParametresPage() {
           payment_day: payDay,
         }),
       ]);
+      setMaintenanceState({
+        active: maintenanceActive,
+        message: maintenanceMessage.trim() || undefined,
+      });
       toast.success(tr('Paramètres de la plateforme enregistrés.', 'Platform settings saved.'));
     } catch (err) {
       toast.error(formatApiError(extractApiError(err)));

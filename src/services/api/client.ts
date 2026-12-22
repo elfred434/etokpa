@@ -13,6 +13,7 @@ import {
 } from '../refresh/refreshRequestContext';
 import { normalizeApiBaseUrl } from '../../utils/apiBaseUrl';
 import { captureFrontendError } from '../errors/frontendErrorReporter';
+import { setMaintenanceState } from '../maintenance/maintenanceStore';
 
 export const API_BASE_URL = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
 
@@ -71,8 +72,15 @@ apiClient.interceptors.response.use(
     if (!isRequestCancellation(error)) {
       markRefreshError();
     }
-    const status = (error as { response?: { status?: number } } | null)?.response?.status;
-    if (!isRequestCancellation(error) && (status == null || status >= 500)) {
+    const responseData = (error as { response?: { status?: number; data?: { maintenance?: boolean; message?: string } } } | null)?.response;
+    const status = responseData?.status;
+    const isMaintenance503 = status === 503 && responseData?.data?.maintenance === true;
+    if (isMaintenance503) {
+      setMaintenanceState({
+        active: true,
+        message: typeof responseData?.data?.message === 'string' ? responseData.data.message : undefined,
+      });
+    } else if (!isRequestCancellation(error) && (status == null || status >= 500)) {
       captureFrontendError(error, { source: 'api', status });
     }
 

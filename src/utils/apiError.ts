@@ -17,7 +17,7 @@ export interface ApiErrorInfo {
 type ApiErrorLike = {
   response?: {
     status?: number;
-    data?: { message?: unknown; errors?: unknown };
+    data?: { message?: unknown; errors?: unknown; maintenance?: unknown };
   };
   message?: unknown;
   code?: unknown;
@@ -120,6 +120,19 @@ export function extractApiError(err: unknown): ApiErrorInfo {
   const rawMessage = developmentMessage ?? safeText(response?.data?.message);
   const timeout = status === null && isTimeout(error);
   const cancelled = status === null && isExpectedCancellation(error);
+
+  if (status === 503 && response?.data?.maintenance === true) {
+    return {
+      status,
+      message:
+        rawMessage ||
+        tr(
+          'La plateforme est actuellement en maintenance. Veuillez réessayer plus tard.',
+          'The platform is currently under maintenance. Please try again later.',
+        ),
+      fieldErrors: {},
+    };
+  }
 
   if (status !== null && status >= 500) {
     const reference = captureFrontendError(err, { source: 'api', status }).reference;
