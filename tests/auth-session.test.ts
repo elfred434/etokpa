@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  REMEMBER_SESSION_TTL_MS,
+  SESSION_EXPIRES_AT_KEY,
+  applySessionDuration,
   canAccess,
   currentRole,
   currentUserName,
@@ -12,6 +15,7 @@ import {
   rememberRedirect,
   rememberSessionUser,
   safeRedirect,
+  saveRememberPreference,
 } from '../src/routes/authGuard';
 
 vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
@@ -139,5 +143,28 @@ describe('page roles and route guard', () => {
     })).toThrow(expect.objectContaining({
       redirected: expect.objectContaining({ to: '/' }),
     }));
+  });
+
+  it('aligns remember-me session duration to 30 days and clears expired sessions', () => {
+    const now = 1_700_000_000_000;
+    saveRememberPreference(true, 'client@tokpa.bj');
+    const exp = applySessionDuration(now);
+    expect(exp).toBe(now + REMEMBER_SESSION_TTL_MS);
+    expect(localStorage.getItem('tokpa_remember_email')).toBe('client@tokpa.bj');
+
+    localStorage.setItem('tokpa_token', 'tok');
+    localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(Date.now() + 60_000));
+    expect(hasSession()).toBe(true);
+
+    localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(Date.now() - 1000));
+    expect(hasSession()).toBe(false);
+    expect(localStorage.getItem('tokpa_token')).toBeNull();
+  });
+
+  it('restricts /admin/payouts to admin and super_admin', () => {
+    expect(canAccess('/admin/payouts', 'admin')).toBe(true);
+    expect(canAccess('/admin/payouts', 'super_admin')).toBe(true);
+    expect(canAccess('/admin/payouts', 'manager')).toBe(false);
+    expect(canAccess('/admin/payouts', 'livreur')).toBe(false);
   });
 });

@@ -3,6 +3,7 @@ import { apiClient } from './client';
 import { initEcho, shutdownEcho } from '../realtime/echo';
 import { clearLocalPhotos } from '../../utils/profilePhoto';
 import { clearCartStorage } from '../../utils/cartStorage';
+import { applySessionDuration, clearSessionExpiry } from '../../routes/authGuard';
 
 export interface LoginPayload {
   email: string;
@@ -73,6 +74,7 @@ export const authApi = {
       const rawUser = body.user ?? data.user;
       const user = rawUser?.data ?? rawUser;
       localStorage.setItem('tokpa_user', JSON.stringify(user));
+      applySessionDuration();
       initEcho();
       window.dispatchEvent(new Event('tokpa:auth-changed'));
     }
@@ -134,6 +136,7 @@ export const authApi = {
     } finally {
       localStorage.removeItem('tokpa_token');
       localStorage.removeItem('tokpa_user');
+      clearSessionExpiry();
       clearCartStorage();
       localStorage.removeItem('tokpa_cart_lieu');
       sessionStorage.removeItem('tokpa_cart_lieu');

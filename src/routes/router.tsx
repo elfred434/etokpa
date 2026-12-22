@@ -28,6 +28,7 @@ import AdminCategoriesPage from '../pages/admin/AdminCategoriesPage';
 import AdminDashboardPage from '../pages/admin/AdminDashboardPage';
 import AdminOrdersPage from '../pages/admin/AdminOrdersPage';
 import AdminPaymentsPage from '../pages/admin/AdminPaymentsPage';
+import AdminPayoutsPage from '../pages/admin/AdminPayoutsPage';
 import AdminZonesPage from '../pages/admin/AdminZonesPage';
 import AdminUsersPage from '../pages/admin/AdminUsersPage';
 import AdminUserDetailPage from '../pages/admin/AdminUserDetailPage';
@@ -251,6 +252,7 @@ const adminOrdersRoute = createRoute({
   }),
 });
 const adminPaymentsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/paiements', component: AdminPaymentsPage });
+const adminPayoutsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/payouts', component: AdminPayoutsPage });
 const adminCategoriesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/categories', component: AdminCategoriesPage });
 const adminZonesPageRoute = createRoute({ getParentRoute: () => rootRoute, path: '/admin/zones', component: AdminZonesPage });
 const adminUsersPageRoute = createRoute({
@@ -319,6 +321,7 @@ const routeTree = rootRoute.addChildren([
   adminDashboardRoute,
   adminOrdersRoute,
   adminPaymentsRoute,
+  adminPayoutsRoute,
   adminCatalogueRoute,
   adminPacksRoute,
   adminCategoriesRoute,

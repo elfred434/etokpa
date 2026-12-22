@@ -8,7 +8,7 @@ import MIcon from '../../components/shared/MIcon';
 import LangToggle from '../../components/shared/LangToggle';
 import { authApi } from '../../services/api';
 import { extractApiError, formatApiError } from '../../utils/apiError';
-import { currentRole, hasSession, postLoginTarget } from '../../routes/authGuard';
+import { currentRole, hasSession, isRememberedPreference, postLoginTarget } from '../../routes/authGuard';
 import {
   clearTwoFaSession,
   getTwoFaAttemptsLeft,
@@ -142,6 +142,11 @@ export default function Verification2faPage() {
               <MIcon name="schedule" className="text-sm" />
               {expired ? tx("Code expiré") : tr(`Le code expire dans ${formatTime(secondsLeft)}`, `The code expires in ${formatTime(secondsLeft)}`)}
             </span>
+            {isRememberedPreference() && (
+              <span className="text-[11px] text-text-secondary">
+                {tr('Session mémorisée pendant 30 jours après validation', 'Session remembered for 30 days after verification')}
+              </span>
+            )}
           </div>
 
           {error && !blocked && (

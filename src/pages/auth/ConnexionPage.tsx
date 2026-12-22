@@ -7,10 +7,15 @@ import MIcon from '../../components/shared/MIcon';
 import LangToggle from '../../components/shared/LangToggle';
 import { authApi } from '../../services/api';
 import { extractApiError, formatApiError } from '../../utils/apiError';
-import { rememberRedirect } from '../../routes/authGuard';
+import {
+  REMEMBER_EMAIL_KEY,
+  isRememberedPreference,
+  rememberRedirect,
+  saveRememberPreference,
+} from '../../routes/authGuard';
 import { startTwoFaSession } from '../../utils/twoFaTimer';
 import { useLanguage } from '../../context/LanguageContext';
-import { tx } from '../../i18n/tx';
+import { tr, tx } from '../../i18n/tx';
 
 // Composant de la page Connexion : gère le chargement des données et le rendu.
 export default function ConnexionPage() {
@@ -21,9 +26,15 @@ export default function ConnexionPage() {
   useEffect(() => {
     rememberRedirect(redirectTo);
   }, [redirectTo]);
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => {
+    try {
+      return isRememberedPreference() ? (localStorage.getItem(REMEMBER_EMAIL_KEY) ?? '') : '';
+    } catch {
+      return '';
+    }
+  });
   const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(() => isRememberedPreference());
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -35,6 +46,7 @@ export default function ConnexionPage() {
     setLoading(true);
 
     try {
+      saveRememberPreference(remember, email);
       const res = await authApi.login({ email, password });
       toast.success(res.message || tx("Code 2FA envoyé par email."));
       startTwoFaSession(email);
@@ -182,7 +194,7 @@ export default function ConnexionPage() {
                   onChange={(e) => setRemember(e.target.checked)}
                 />
                 <label className="ml-sm text-[13px] font-secondary text-text-secondary cursor-pointer select-none" htmlFor="remember">
-                  {tx("Se souvenir de moi")}
+                  {tr("Se souvenir de moi (30 jours)", "Remember me (30 days)")}
                 </label>
               </div>
 

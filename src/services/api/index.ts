@@ -9,6 +9,7 @@ export * from './orders';
 export * from './negotiation';
 export * from './landmarks';
 export * from './payments';
+export * from './payouts';
 export * from './cart';
 export * from './chat';
 export * from './notifications';

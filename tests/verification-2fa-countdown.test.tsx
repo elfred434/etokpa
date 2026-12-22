@@ -27,6 +27,7 @@ vi.mock('../src/components/shared/LangToggle', () => ({ default: () => null }));
 vi.mock('../src/routes/authGuard', () => ({
   currentRole: () => 'client',
   hasSession: () => false,
+  isRememberedPreference: () => true,
   postLoginTarget: () => '/catalogue',
 }));
 vi.mock('../src/context/LanguageContext', () => ({ useLanguage: vi.fn() }));

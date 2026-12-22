@@ -18,8 +18,53 @@ export const PUBLIC_PATHS: readonly string[] = [
 const AUTH_TOAST_ID = 'auth-required';
 const ROLE_TOAST_ID = 'role-denied';
 const REDIRECT_KEY = 'tokpa_redirect';
+export const REMEMBER_SESSION_DAYS = 30;
+export const REMEMBER_SESSION_TTL_MS = REMEMBER_SESSION_DAYS * 24 * 60 * 60 * 1000;
+export const SHORT_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+export const SESSION_EXPIRES_AT_KEY = 'tokpa_session_expires_at';
+export const REMEMBER_PREF_KEY = 'tokpa_remember';
+export const REMEMBER_EMAIL_KEY = 'tokpa_remember_email';
 
 export type AppRole = 'super_admin' | 'admin' | 'manager' | 'livreur' | 'client';
+
+// Mémorise le choix « Se souvenir de moi (30 jours) » et l'email associé.
+export function saveRememberPreference(remember: boolean, email?: string): void {
+  try {
+    localStorage.setItem(REMEMBER_PREF_KEY, remember ? '1' : '0');
+    const cleanEmail = (email ?? '').trim();
+    if (remember && cleanEmail) {
+      localStorage.setItem(REMEMBER_EMAIL_KEY, cleanEmail);
+    } else if (!remember) {
+      localStorage.removeItem(REMEMBER_EMAIL_KEY);
+    }
+  } catch {
+  }
+}
+
+export function isRememberedPreference(): boolean {
+  try {
+    return localStorage.getItem(REMEMBER_PREF_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function applySessionDuration(now = Date.now()): number {
+  const ttl = isRememberedPreference() ? REMEMBER_SESSION_TTL_MS : SHORT_SESSION_TTL_MS;
+  const expiresAt = now + ttl;
+  try {
+    localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(expiresAt));
+  } catch {
+  }
+  return expiresAt;
+}
+
+export function clearSessionExpiry(): void {
+  try {
+    localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
+  } catch {
+  }
+}
 
 // Normalise un chemin URL en retirant les slashs finaux.
 const normPath = (pathname: string) => pathname.replace(/\/+$/, '') || '/';
@@ -35,7 +80,19 @@ export function isPublicPath(pathname: string): boolean {
 
 // Vérifie la condition métier hasSession.
 export function hasSession(): boolean {
-  return !!localStorage.getItem('tokpa_token');
+  const token = localStorage.getItem('tokpa_token');
+  if (!token) return false;
+  const rawExp = localStorage.getItem(SESSION_EXPIRES_AT_KEY);
+  if (rawExp !== null) {
+    const exp = Number(rawExp);
+    if (Number.isFinite(exp) && Date.now() > exp) {
+      localStorage.removeItem('tokpa_token');
+      localStorage.removeItem('tokpa_user');
+      localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
+      return false;
+    }
+  }
+  return true;
 }
 
 // Hook React useAuthRevision : encapsule l’état et les effets associés.

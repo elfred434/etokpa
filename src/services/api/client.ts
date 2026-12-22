@@ -80,6 +80,7 @@ apiClient.interceptors.response.use(
       const hadSession = !!localStorage.getItem('tokpa_token');
       localStorage.removeItem('tokpa_token');
       localStorage.removeItem('tokpa_user');
+      localStorage.removeItem('tokpa_session_expires_at');
       if (hadSession) {
         window.dispatchEvent(new Event('tokpa:auth-changed'));
         window.dispatchEvent(new Event('tokpa:session-expired'));
