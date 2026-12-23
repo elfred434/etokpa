@@ -90,6 +90,27 @@ const formatDateTime = (iso?: string | null) => {
   });
 };
 
+const formatDateOnly = (iso?: string | null) => {
+  if (!iso) return '—';
+  const raw = String(iso).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [y, m, d] = raw.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  }
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleDateString('fr-FR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Africa/Porto-Novo',
+  });
+};
+
 export default function AdminPayoutsPage() {
   useLanguage();
   const [livreurs, setLivreurs] = useState<any[]>([]);
@@ -778,7 +799,7 @@ export default function AdminPayoutsPage() {
                             className={`transition-colors ${isSelected ? 'bg-primary-container/10' : 'hover:bg-bg-secondary/50'}`}
                           >
                             <td className="px-4 py-3 font-mono font-bold text-text-main">{batch.period}</td>
-                            <td className="px-4 py-3 text-xs text-text-secondary">{batch.scheduled_for || '—'}</td>
+                            <td className="px-4 py-3 text-xs text-text-secondary">{formatDateOnly(batch.scheduled_for)}</td>
                             <td className="px-4 py-3 text-text-main">
                               {batch.recipient_count}
                               {typeof batch.sent_count === 'number' && batch.sent_count > 0 && (
@@ -787,8 +808,11 @@ export default function AdminPayoutsPage() {
                                 </span>
                               )}
                               {typeof batch.failed_count === 'number' && batch.failed_count > 0 && (
-                                <span className="ml-2 text-xs text-error">
-                                  ({batch.failed_count} {tr('échecs', 'failed')})
+                                <span className={`ml-2 text-xs ${batch.status === 'awaiting_confirmation' ? 'text-amber-text' : 'text-error'}`}>
+                                  ({batch.failed_count}{' '}
+                                  {batch.status === 'awaiting_confirmation'
+                                    ? tr('bloqué(s)', 'blocked')
+                                    : tr('échecs', 'failed')})
                                 </span>
                               )}
                             </td>
