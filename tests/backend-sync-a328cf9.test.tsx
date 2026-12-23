@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
   getUsers: vi.fn(),
   getOrders: vi.fn(),
   getZones: vi.fn(),
-  listPayouts: vi.fn(),
   getPayrollSettings: vi.fn(),
   updatePayrollSettings: vi.fn(),
   listBatches: vi.fn(),
@@ -82,10 +81,6 @@ vi.mock('../src/services/api/payouts', async () => {
   const actual = await vi.importActual<typeof import('../src/services/api/payouts')>('../src/services/api/payouts');
   return {
     ...actual,
-    payoutsApi: {
-      list: (...args: unknown[]) => mocks.listPayouts(...args),
-      sendViaFedaPay: vi.fn(),
-    },
     payrollApi: {
       getSettings: (...args: unknown[]) => mocks.getPayrollSettings(...args),
       updateSettings: (...args: unknown[]) => mocks.updatePayrollSettings(...args),
@@ -157,7 +152,6 @@ describe('Intégration frontend a328cf9 (Paramètres, Paie mensuelle, Self-servi
     mocks.getUsers.mockResolvedValue({ data: [], meta: { current_page: 1, last_page: 1, total: 0 } });
     mocks.getOrders.mockResolvedValue({ data: [], meta: { current_page: 1, last_page: 1, total: 0 } });
     mocks.getZones.mockResolvedValue({ data: [] });
-    mocks.listPayouts.mockResolvedValue({ rows: [], source: 'api' });
 
     const sampleBatch = {
       id: 10,
